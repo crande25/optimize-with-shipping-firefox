@@ -1,0 +1,2 @@
+# Keep every byte: packages and the included library are compared with their originals.
+* -text

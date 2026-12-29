@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Panel preview (made-up shop)</title>
+    <style>
+      body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f6f7f9; color: #222; }
+      .page { max-width: 1100px; padding: 24px; }
+      #button { width: 300px; }
+      pre { background: #fff; padding: 12px; overflow: auto; }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <h1>Panel preview</h1>
+      <p>
+        A made-up shop, for looking at the panel without TCGplayer. Try <a href="?cards=27">27 cards</a>,
+        <a href="?cards=6">6 cards</a>, <a href="?cards=0">empty cart</a>, <a href="?cards=12&refuse=12">refused</a>,
+        <a href="?cards=12&break=6">interrupted</a>, <a href="?cards=12&soldout=1">sold out</a>, <a href="?cards=12&room=0">full cart</a>,
+        <a href="?cards=20&direct=0.6">many Direct sellers</a>, <a href="?cards=27&new=1">many new sellers</a>, <a href="?cards=60&sets=5">60 cards, 5 sets</a>.
+      </p>
+      <div id="button"></div>
+      <h2>Cart</h2>
+      <pre id="cart"></pre>
+    </div>
+    <script type="module" src="./preview.js"></script>
+  </body>
+</html>

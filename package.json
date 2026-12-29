@@ -1,0 +1,23 @@
+{
+  "name": "tcg-cart-optimizer",
+  "version": "0.3.0",
+  "description": "Browser extension that rebuilds a TCGplayer cart around the total you pay, shipping included.",
+  "private": true,
+  "license": "MIT",
+  "repository": "github:crande25/optimize-with-shipping-firefox",
+  "type": "module",
+  "engines": {
+    "node": ">=24.2"
+  },
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\"",
+    "fuzz": "node tests/fuzz.js",
+    "tiny": "node tests/tiny.js",
+    "preview": "node tools/serve.js 5178",
+    "bench": "node tests/bench.js",
+    "bench:market": "node tests/bench-market.js 30 400 1",
+    "icons": "node tools/make-icons.js",
+    "package": "node tools/package.js",
+    "chrome-repo": "node tools/chrome-repo.js"
+  }
+}
