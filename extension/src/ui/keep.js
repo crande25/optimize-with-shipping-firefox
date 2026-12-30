@@ -1,12 +1,16 @@
-/** The part of the settings that lets single cards keep their printing or condition. */
+/** The part of the settings that lets single cards keep their printing, condition or language. */
 import { h } from './dom.js';
-import { canChangeSet, rulesFor } from '../plan/wants.js';
+import { canChangeSet, isKept, rulesFor } from '../plan/wants.js';
 
 /** `free`: whether the other settings let a card change in this respect. */
 const COLUMNS = [
   { kind: 'printing', name: 'keepPrinting', title: 'Printing', free: (rules) => rules.anySet },
   { kind: 'condition', name: 'keepCondition', title: 'Condition', free: (rules, item) => rules.limit > item.conditionId },
+  { kind: 'language', name: 'keepLanguage', title: 'Language', free: (rules) => rules.languages.length > 1 },
 ];
+
+/** @param {FormData} data of the form with these fields @returns {import('../plan/wants.js').Keep} */
+export const readKeep = (data) => Object.fromEntries(COLUMNS.map(({ kind, name }) => [kind, data.getAll(name).map(Number)]));
 
 /** What tells a copy from others with the same name. */
 const versionOf = ({ setName, condition, printing, language }) =>
@@ -28,7 +32,7 @@ export function keepFields(items, keep) {
   );
   const rows = cards.map((item) => {
     const cells = COLUMNS.map(({ kind, name }) => {
-      const input = box(`Keep the ${kind} of ${item.name}, ${versionOf(item)}`, { name, value: item.sku, checked: keep[kind].includes(item.sku) });
+      const input = box(`Keep the ${kind} of ${item.name}, ${versionOf(item)}`, { name, value: item.sku, checked: isKept(keep, kind, item) });
       const parts = { input, label: tick(input), always: h('span', { class: 'soft' }, 'Always') };
       return { ...parts, cell: h('td', {}, parts.label, parts.always) };
     });
@@ -50,13 +54,13 @@ export function keepFields(items, keep) {
   const hint = h('p', { class: 'hint' });
   const table = h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Card'), heads)), h('tbody', {}, allRow, rows.map((r) => r.element))));
   const element = h('details', { class: 'keep' }, h('summary', {}, h('span', { class: 'label' }, 'Keep some cards as they are'), ' ', state), hint, table);
-  const wider = items.some(canChangeSet) ? 'any set or a lower condition' : 'a lower condition';
+  const wider = `${items.some(canChangeSet) ? 'any set, ' : ''}a lower condition or other languages`;
 
   return {
     element,
     update(settings) {
       for (const { item, cells, element } of rows) {
-        const rules = rulesFor(item, { ...settings, keep: { printing: [], condition: [] } });
+        const rules = rulesFor(item, { ...settings, keep: {} });
         COLUMNS.forEach(({ free }, i) => {
           cells[i].free = free(rules, item);
           cells[i].label.hidden = !cells[i].free;
@@ -77,7 +81,7 @@ export function keepFields(items, keep) {
       allRow.hidden = shown.length < 2;
       hint.textContent = shown.length
         ? 'Tick what must not change. A better condition is always fine.'
-        : `With the settings above, no card changes its printing or gets worse. Allow ${wider} there to choose card by card.`;
+        : `With the settings above, no card changes its set or language or gets worse. Allow ${wider} there to choose card by card.`;
       state.textContent = !shown.length ? 'All kept' : kept ? `${kept} of ${shown.length} kept` : 'None kept';
     },
   };

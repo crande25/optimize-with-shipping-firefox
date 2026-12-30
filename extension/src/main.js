@@ -2,7 +2,7 @@
 import { Client } from './tcg/client.js';
 import { App } from './ui/app.js';
 import { h } from './ui/dom.js';
-import { buttonStyles } from './ui/styles.js';
+import { launchButton } from './ui/launch.js';
 
 const storage = {
   get: async (key) => (await chrome.storage.local.get(key))[key],
@@ -24,9 +24,9 @@ export function start({ shownCart }) {
   // Firefox also starts a new version on pages that are open. What the old one left there is dead.
   for (const old of document.querySelectorAll('[data-tool^="optimize-with-shipping"]')) old.remove();
   const app = new App({ client: new Client(), storage, exact, shownCart, reload: () => location.reload() });
-  const button = h('button', { type: 'button', class: 'primary', onclick: () => app.open(button) }, app.title);
+  const [style, button] = launchButton(app.title, () => app.open(button));
   const host = h('div', { 'data-tool': 'optimize-with-shipping-button' });
-  host.attachShadow({ mode: 'open' }).append(h('style', {}, buttonStyles), button);
+  host.attachShadow({ mode: 'open' }).append(style, button);
   let waited = 0;
   const place = () => {
     if (!onCartPage()) {
@@ -37,6 +37,7 @@ export function start({ shownCart }) {
     const own = document.querySelector('[data-testid="btnOptimize"]');
     const anchor = own?.closest('.optimize-btn-block') ?? own;
     if (anchor) {
+      waited = 0;
       host.classList.remove('floating');
       if (anchor.nextElementSibling !== host) anchor.after(host);
     } else if (++waited > 5 && !host.isConnected) {

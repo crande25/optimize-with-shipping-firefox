@@ -12,11 +12,12 @@ import { pack } from '../tools/package.js';
 import { browserPaths, isFirefox, launch } from './browser.js';
 import { FakeTCG } from './fake-tcg.js';
 import { replaceSite, SITE } from './site.js';
-import { poll } from './wait.js';
+import { poll, wait } from './wait.js';
 
 const FOLDER = fileURLToPath(new URL('../extension', import.meta.url));
 const OURS = `document.querySelectorAll('[data-tool^="optimize-with-shipping"]')`;
-const BUTTON = `document.querySelector('[data-tool="optimize-with-shipping-button"]')?.shadowRoot.querySelector('button')`;
+const PLACE = `document.querySelector('[data-tool="optimize-with-shipping-button"]')`;
+const BUTTON = `${PLACE}?.shadowRoot.querySelector('button')`;
 const PANEL = `document.querySelector('[data-tool="optimize-with-shipping"]')?.shadowRoot`;
 
 const paths = browserPaths();
@@ -36,6 +37,27 @@ test('extension', { concurrency: true, skip: paths.length ? false : 'needs Chrom
     t.after(() => site.close());
     const browser = await launch(path, { extension: isFirefox(path) ? packages.firefox : packages.unpacked, proxy: site.proxy });
     t.after(() => browser.close());
+
+    const placed = t.test('the button finds its place again when the site redraws itself', async () => {
+      const page = await browser.open(`${SITE}/cart`);
+      await page.until(BUTTON, 'the button');
+      await page.run("window.block = document.querySelector('.optimize-btn-block')");
+      const redraw = () => page.run(`block.remove(); ${PLACE}?.remove();`);
+      const docked = async () => {
+        await page.run('document.body.prepend(block)');
+        await page.until(`block.nextElementSibling === ${PLACE} && !${PLACE}.classList.contains('floating')`, 'the button below the one of the site');
+      };
+      // The site's own button is gone for good: ours floats in the corner after a few seconds.
+      await redraw();
+      await page.until(`${PLACE}?.classList.contains('floating')`, 'the button in the corner');
+      await docked();
+      // Gone for a moment only: ours waits.
+      await redraw();
+      await wait(2500);
+      assert.equal(await page.run(`return ${PLACE}`), null);
+      await docked();
+      assert.deepEqual(page.errors, []);
+    });
 
     /** A tab with the cart and the panel open. */
     const open = async () => {
@@ -83,6 +105,7 @@ test('extension', { concurrency: true, skip: paths.length ? false : 'needs Chrom
     assert.ok(shop.total().total < before.total);
     assert.deepEqual(first.page.errors, []);
 
+    await placed;
     // An update while the page is open. Only Firefox starts the new version there.
     await browser.install(isFirefox(path) ? FOLDER : packages.unpacked);
     if (isFirefox(path)) {
@@ -98,5 +121,12 @@ test('extension', { concurrency: true, skip: paths.length ? false : 'needs Chrom
       await first.start();
       await first.heading(/^This extension was updated$/);
     }
+
+    // A refusal the browser doesn't let anybody read is still one: nothing is repeated.
+    const refused = site.refuse();
+    const third = await open();
+    await third.heading(/^No answer from TCGplayer$/);
+    await wait(2500);
+    assert.equal(refused.filter((x) => !x.includes('/summary?')).length, 1, refused.join());
   })));
 });

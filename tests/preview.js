@@ -2,23 +2,22 @@
 import { FakeTCG } from './fake-tcg.js';
 import { Client } from '../extension/src/tcg/client.js';
 import { App } from '../extension/src/ui/app.js';
-import { h } from '../extension/src/ui/dom.js';
-import { buttonStyles } from '../extension/src/ui/styles.js';
+import { launchButton } from '../extension/src/ui/launch.js';
 
 const query = new URLSearchParams(location.search);
 const number = (name, other) => Number(query.get(name) ?? other);
-const names = ['Arcane Signet', 'Swords to Plowshares', 'Counterspell', 'Llanowar Elves', 'Cultivate', "Kodama's Reach", 'Ponder', 'Preordain', 'Lightning Bolt', 'Dark Ritual', 'Swiftfoot Boots', "Commander's Sphere", 'Mind Stone', 'Thought Vessel', 'Evolving Wilds', 'Terramorphic Expanse', "Night's Whisper", 'Read the Bones', 'Beast Within', 'Generous Gift', 'Path to Exile', 'Blasphemous Act', 'Chaos Warp', 'Negate', 'Elvish Mystic', 'Sol Ring', 'Asmoranomardicadaistinaculdacar'];
+const names = ['Copper Beacon', 'Fields of Barley', 'Polite Refusal', 'Meadow Sprites', 'Till the Soil', "Miller's Shortcut", 'Daydream', 'Hindsight Lens', 'Runaway Spark', 'Midnight Bargain', 'Seven-Mile Boots', "Captain's Globe", 'Thinking Cap', 'Message Bottle', 'Overgrown Quarry', 'Misty Causeway', "Winter's Rumor", 'Tea Leaf Oracle', 'Badger Ambush', 'Lavish Present', 'Detour to Nowhere', 'Catastrophic Sneeze', 'Teapot Tempest', 'Rain Check', 'Orchard Keeper', 'Brass Compass', 'Unpronounceablyancientthunderlizard'];
 const sellerNames = ['Harbor Street Games', 'Second Breakfast Cards', 'Tidewater Collectibles', 'The Long Box', 'Old Mill Hobbies', 'Quarter Bin Cards', 'North Fork Trading', 'Paper Lantern Games', 'Copper Kettle TCG', 'Sideboard Supply', 'Wandering Fox Hobby Shop and Coffee', 'Basement Boosters'];
-const sets = ['Commander Masters', 'Dominaria Remastered', 'Foundations', 'Double Masters 2022', 'Modern Horizons 3'];
+const sets = ['Coral Coast', 'Paper Kingdom', 'Winter Garden', 'Lantern Street', 'Harvest Fair'];
 
-const shop = new FakeTCG({ seed: number('seed', 3), cards: Math.max(1, number('cards', 27)), sellers: 700, printings: number('sets', 1), direct: number('direct', 0.1), notes: query.has('notes'), game: query.get('game') ?? 'Magic', names, sellerNames, sets });
+const shop = new FakeTCG({ seed: number('seed', 3), cards: Math.max(1, number('cards', 27)), sellers: 700, printings: number('sets', 1), direct: number('direct', 0.1), foreign: number('foreign', 0), notes: query.has('notes'), game: query.get('game') ?? undefined, names, sellerNames, sets });
 if (number('cards', 27)) {
   shop.products.filter((p) => p.setName === sets[0]).forEach((p, i) => {
-    const best = shop.listings.filter((l) => l.productId === p.productId && l.conditionId === 1 && !l.direct).sort((a, b) => a.price - b.price)[0];
+    const best = shop.listings.filter((l) => l.productId === p.productId && l.conditionId === 1 && l.language === 'English' && !l.direct).sort((a, b) => a.price - b.price)[0];
     if (best) shop.put(best, Math.min(best.quantity, i === 5 ? 3 : 1));
   });
 }
-shop.products.push({ productId: 9999, productName: 'Commander Masters Set Booster Box', setName: sets[0], sealed: true });
+shop.products.push({ productId: 9999, productName: 'Coral Coast Booster Box', setName: sets[0], sealed: true });
 shop.skus.set(99990, { productId: 9999, conditionId: 1, printing: 'Normal' });
 if (query.has('sealed')) shop.put(shop.addListing({ sku: 99990, seller: shop.sellers[0], price: 28999, quantity: 2 }));
 
@@ -80,8 +79,8 @@ function load() {
   list();
   const client = new Client({ fetch, gapMs: number('gap', 0), limitMs: number('limit', 30_000) });
   app = new App({ client, storage, exact, reload: () => setTimeout(load, 150) });
-  const button = h('button', { type: 'button', class: 'primary', onclick: () => app.open(button) }, app.title);
-  slot.replaceChildren(h('style', {}, buttonStyles), button);
+  const [style, button] = launchButton(app.title, () => app.open(button));
+  slot.replaceChildren(style, button);
   app.resume();
   Object.assign(window, { app, shop, saved });
 }

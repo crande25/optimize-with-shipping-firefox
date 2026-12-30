@@ -1,7 +1,7 @@
 /**
  * Plans in tiny shops with many Direct sellers, compared with every possible way to buy the cards.
- * Every other shop sells few cards in several sets, and the cart holds versions of them with
- * different rules, so that they compete for the same copies.
+ * Every other shop sells few cards in several sets, half of these also in other languages, and the cart
+ * holds versions of them with different rules, so that they compete for the same copies.
  * Usage: node tests/tiny.js [first seed] [last seed]
  */
 import assert from 'node:assert/strict';
@@ -24,15 +24,16 @@ function tinyShop(seed) {
     const l = all[int(0, all.length - 1)];
     shop.put(l, Math.min(l.quantity, i ? int(1, 2) : int(1, 3)));
   });
-  return { shop, rules: { anySet: false, condition: 0, keep: { printing: [], condition: [] } } };
+  return { shop, rules: { anySet: false, condition: 0, languages: [], keep: {} } };
 }
 
-/** One or two cards in two sets, wanted several times: in a certain set or any, in a certain condition or worse. */
+/** One or two cards in two sets, wanted several times: in a certain set or any, in a certain condition or worse, in one language or more. */
 function mixedShop(seed) {
   const r = rng(seed * 15485863);
   const int = (lo, hi) => lo + Math.floor(r() * (hi - lo + 1));
-  const cards = int(1, 2);
-  const shop = new FakeTCG({ seed, cards, sellers: cards > 1 ? 3 : int(3, 5), printings: 2, stocked: 0.8, direct: r() < 0.5 ? 0 : 0.6 });
+  const foreign = seed % 4 === 1 ? 0.5 : 0;
+  const cards = foreign ? 1 : int(1, 2);
+  const shop = new FakeTCG({ seed, cards, sellers: cards > 1 || foreign ? 3 : int(3, 5), printings: 2, stocked: 0.8, direct: r() < 0.5 ? 0 : 0.6, foreign });
   for (const l of shop.listings) if (r() < 0.6) l.quantity = 1;
   const rows = [];
   for (let left = cards > 1 ? 3 : int(2, 3); left > 0 && rows.length < shop.listings.length; left--) {
@@ -41,7 +42,10 @@ function mixedShop(seed) {
   }
   for (const l of rows) shop.put(l, Math.min(l.quantity, r() < 0.7 ? 1 : 2));
   const some = () => [...new Set(rows.filter(() => r() < 0.5).map((l) => l.sku))];
-  return { shop, rules: { anySet: r() < 0.8, condition: [0, 2, 3, 5][int(0, 3)], keep: { printing: some(), condition: some() } } };
+  const rules = { anySet: r() < 0.8, condition: [0, 2, 3, 5][int(0, 3)], languages: [], keep: { printing: some(), condition: some() } };
+  if (foreign) Object.assign(rules.keep, { language: some() });
+  if (foreign) rules.languages = ['English', 'Japanese', 'Chinese (S)'].filter(() => r() < 0.7);
+  return { shop, rules };
 }
 
 /**
@@ -58,13 +62,14 @@ function isRace(shop) {
 }
 
 /** The lowest score of any way to buy cards that follow the rules from these listings. */
-function cheapest(shop, { direct, packageValue, anySet, condition, keep }, listings = shop.listings) {
+function cheapest(shop, { direct, packageValue, anySet, condition, languages, keep }, listings = shop.listings) {
   const start = shop.cart;
   const nameOf = (l) => shop.products.find((p) => p.productId === l.productId).productName;
   const lines = start.map(({ listing: l, quantity }) => {
-    const sameCard = anySet && !keep.printing.includes(l.sku) ? (x) => nameOf(x) === nameOf(l) : (x) => x.productId === l.productId;
-    const limit = keep.condition.includes(l.sku) ? l.conditionId : Math.max(l.conditionId, condition);
-    return { quantity, list: listings.filter((x) => sameCard(x) && x.conditionId <= limit).sort((a, b) => a.price - b.price) };
+    const sameCard = anySet && !keep.printing?.includes(l.sku) ? (x) => nameOf(x) === nameOf(l) : (x) => x.productId === l.productId;
+    const limit = keep.condition?.includes(l.sku) ? l.conditionId : Math.max(l.conditionId, condition);
+    const spoken = keep.language?.includes(l.sku) ? [l.language] : [l.language, ...languages];
+    return { quantity, list: listings.filter((x) => sameCard(x) && x.conditionId <= limit && spoken.includes(x.language)).sort((a, b) => a.price - b.price) };
   });
   let best = Infinity;
   const taken = new Map();

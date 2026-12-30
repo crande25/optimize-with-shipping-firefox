@@ -41,7 +41,7 @@ export async function gather(session, { onProgress, valueCards }) {
       if (!fits(want, offer)) continue;
       want.offers.set(keyOf(offer), offer);
     }
-    // A seller with too few copies may have more in another condition, dearer than those shown.
+    // A seller with too few copies may have more in another condition or language, dearer than those shown.
     const copies = new Map();
     for (const o of want.offers.values()) if (!o.eligible) copies.set(o.sellerKey, (copies.get(o.sellerKey) ?? 0) + o.stock);
     for (const [seller, n] of copies) if (n >= demandOf(want)) want.holders.delete(seller);

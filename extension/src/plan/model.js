@@ -109,9 +109,11 @@ export function linesOf(session, locks = new Set()) {
     // The cart knows its own prices best. The settings apply to it as well.
     if (settings.sellers === 'any') for (const item of want.items) allowed.set(keyOf(item), item);
     for (const [key, listing] of inCart) if (allowed.has(key)) allowed.set(key, listing);
-    // For the same price at the same seller: the copy you have, then the better condition.
+    // For the same price at the same seller: the copy you have, then one in your language, then the better condition.
     const kept = new Set(mine.map(keyOf));
-    const order = (a, b) => a.price - b.price || kept.has(keyOf(b)) - kept.has(keyOf(a)) || a.conditionId - b.conditionId;
+    const spoken = new Set(want.items.map((i) => i.language));
+    const order = (a, b) =>
+      a.price - b.price || kept.has(keyOf(b)) - kept.has(keyOf(a)) || spoken.has(b.language) - spoken.has(a.language) || a.conditionId - b.conditionId;
     moving.push({ id: want.id, want, demand, items: mine, allowed: [...allowed.values()].sort(order), options: new Map() });
   }
   lines.push(...moving);

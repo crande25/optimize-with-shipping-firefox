@@ -33,6 +33,8 @@ VxUpAiEArZ1GXJpvp0GRZypm4HVVvPofc0I+yeaJO9Tl38bwLK8=
 export async function replaceSite(shop) {
   /** Requests wait for this before they are answered. */
   let gate = null;
+  /** Requests that were refused, once the site does that. @type {string[] | null} */
+  let refused = null;
   const answer = async ({ method, url, headers }, body) => {
     const address = `https://${headers.host}${url}`;
     if (address.startsWith(SITE)) return { status: 200, type: 'text/html', text: PAGE };
@@ -44,6 +46,10 @@ export async function replaceSite(shop) {
   const site = createSecureServer({ key: KEY, cert: CERTIFICATE }, async (request, response) => {
     let body = '';
     for await (const chunk of request) body += chunk;
+    if (refused && `https://${request.headers.host}` !== SITE) {
+      refused.push(`${request.method} ${request.url}`);
+      return void response.writeHead(403).end();
+    }
     const { status, type, text } = await answer(request, body);
     response.writeHead(status, {
       'Content-Type': type,
@@ -72,6 +78,12 @@ export async function replaceSite(shop) {
       gate = new Promise((done) => (go = done));
       return go;
     },
+    /**
+     * From now on everything but the page is refused the way TCGplayer's firewall does it: without the
+     * headers that let a script read the answer.
+     * @returns {string[]} a list that grows with every refused request
+     */
+    refuse: () => (refused = []),
     /** From now on the site can't be reached. */
     close() {
       proxy.close();

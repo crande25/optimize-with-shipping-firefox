@@ -8,17 +8,21 @@ import { CONDITIONS } from '../extension/src/tcg/listing.js';
 const dollars = (c) => c / 100;
 const WEAR = [1, 0.88, 0.72, 0.55, 0.4];
 /** The last two mean a different card. */
-const NOTES = [' (0245)', ' (ELD)', ' (Borderless)', ' (Extended Art) (Surge Foil)', ' Art Card', ' (Not the Real One)'];
+const NOTES = [' (0245)', ' (ABC)', ' (Borderless)', ' (Extended Art) (Silver Foil)', ' Art Card', ' (Not the Real One)'];
+
+/** The way TCGplayer spells the game for which "Any set" works. That depends on the real name, so this can't be a made-up one. */
+export const GAME = 'Magic';
 
 export class FakeTCG {
   /**
    * `stocked`: how likely a seller has a card, at least.
    * `direct`: how many of the sellers sell most of their cards through TCGplayer Direct.
-   * `foils`, `foreign`: how often a seller also has a foil or a Japanese copy.
+   * `foils`, `foreign`: how often a seller also has a foil, or a copy in Japanese or Chinese.
    * `value`: what a card is worth in cents, half of them less, half of them more.
    * `notes`: whether some versions of a card carry a note in their name, as in "Card 1 (Borderless)".
+   * `game`: of all products that don't name one of their own.
    */
-  constructor({ seed = 1, cards = 20, sellers = 400, printings = 1, stocked = 0, direct = 0.1, foils = 0, foreign = 0, notes = false, value = 36.6, game = 'Magic', subscriber = false, names = [], sellerNames = [], sets = [] } = {}) {
+  constructor({ seed = 1, cards = 20, sellers = 400, printings = 1, stocked = 0, direct = 0.1, foils = 0, foreign = 0, notes = false, value = 36.6, game = GAME, subscriber = false, names = [], sellerNames = [], sets = [] } = {}) {
     Object.assign(this, { game, subscriber });
     /** TCGplayer's own copies for Direct, by SKU. */
     this.inventory = new Map();
@@ -64,6 +68,7 @@ export class FakeTCG {
           this.skus.set(sku(k), { productId, conditionId: k, printing: 'Normal' });
           if (foils) this.skus.set(1e6 + sku(k), { productId, conditionId: k, printing: 'Foil' });
           if (foreign) this.skus.set(2e6 + sku(k), { productId, conditionId: k, printing: 'Normal', language: 'Japanese' });
+          if (foreign) this.skus.set(3e6 + sku(k), { productId, conditionId: k, printing: 'Normal', language: 'Chinese (S)' });
         }
         for (const s of this.sellers) {
           if (r() > s.size) continue;
@@ -71,7 +76,7 @@ export class FakeTCG {
           const price = Math.max(1, Math.round(value * WEAR[conditionId - 1] * s.level * Math.exp(0.28 * normal())));
           this.addListing({ sku: sku(conditionId), seller: s, price, quantity: 1 + Math.floor(-3 * Math.log(1 - r())), direct: s.direct && r() < 0.8 });
           if (foils && r() < foils) this.addListing({ sku: 1e6 + sku(conditionId), seller: s, price: Math.round(price * (0.8 + r())), quantity: 1 + Math.floor(r() * 3) });
-          if (foreign && r() < foreign) this.addListing({ sku: 2e6 + sku(conditionId), seller: s, price: Math.max(1, Math.round(price * 0.7)), quantity: 1 + Math.floor(r() * 3) });
+          if (foreign && r() < foreign) this.addListing({ sku: (r() < 0.7 ? 2e6 : 3e6) + sku(conditionId), seller: s, price: Math.max(1, Math.round(price * (0.5 + r()))), quantity: 1 + Math.floor(r() * 3), direct: s.direct && r() < 0.4 });
         }
       }
     }
@@ -231,7 +236,7 @@ export class FakeTCG {
         const p = this.products.find((x) => x.productId === s.productId);
         const sealed = Boolean(p.sealed);
         const text = `${CONDITIONS[s.conditionId - 1]}${s.printing === 'Normal' ? '' : ` ${s.printing}`}${s.language ? ` - ${s.language}` : ''}`;
-        return { ...p, sku, condition: sealed ? 'Unopened' : text, printing: s.printing, productLineUrlName: this.game, shippingCategoryId: sealed ? 4 : 1, isSealed: sealed, isSingle: !sealed };
+        return { ...p, sku, condition: sealed ? 'Unopened' : text, printing: s.printing, productLineUrlName: p.game ?? this.game, shippingCategoryId: sealed ? 4 : 1, isSealed: sealed, isSingle: !sealed };
       })]];
     }
     const product = /^\/v1\/product\/(\d+)\/listings$/.exec(path);

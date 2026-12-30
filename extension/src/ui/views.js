@@ -1,8 +1,8 @@
 /** What the panel shows. Each function returns { body, actions } for one state. */
 import { count, h, money, svg } from './dom.js';
-import { keepFields } from './keep.js';
+import { keepFields, readKeep } from './keep.js';
 import { canChangeSet, keptOf, makeWants } from '../plan/wants.js';
-import { CONDITIONS, DIRECT, isEstablished, keyOf, packageKey } from '../tcg/listing.js';
+import { CONDITIONS, DIRECT, LANGUAGES, isEstablished, keyOf, packageKey } from '../tcg/listing.js';
 
 const WAVE = 'c4 -5 8 -5 12 0 s8 5 12 0 s8 -5 12 0 s8 5 12 0';
 
@@ -56,6 +56,12 @@ function whatElse(packages) {
 }
 
 const copies = (cards) => cards.reduce((n, c) => n + c.quantity, 0);
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+
+/** Dollars as people type them, in cents: "0.50", "0,5", "$2" or nothing. NaN for anything else. */
+const typedCents = (text) => Math.round(100 * Number(text.replace(/[$\s]/g, '').replace(',', '.')));
+/** The same as a pattern, so that the browser can point out what makes no sense. */
+const DOLLARS = String.raw`\s*\$?\s*(\d+([.,]\d*)?|[.,]\d+)?\s*`;
 
 // --- Before a run -------------------------------------------------------------------------------
 
@@ -65,6 +71,7 @@ export function setup({ cart, settings, last, onUndo, onStart }) {
   const cards = copies(movable);
   const fixed = copies(cart.items) - cards;
   const flexible = movable.some(canChangeSet);
+  const bound = copies(movable.filter((i) => !canChangeSet(i)));
   // Measured on the site: up to 2.5 requests of 0.28 s per card for one set, 3 of 0.46 s across sets.
   const duration = (chosen) => {
     const wants = makeWants(movable, chosen);
@@ -84,20 +91,32 @@ export function setup({ cart, settings, last, onUndo, onStart }) {
   /** The settings as they are in the form. */
   const read = () => {
     const data = new FormData(form);
-    const extra = Number(String(data.get('packageValue')).replace(',', '.'));
+    const extra = typedCents(data.get('packageValue'));
     return {
       anySet: flexible ? data.get('anySet') === 'true' : settings.anySet,
       condition: Number(data.get('condition')),
-      keep: { printing: data.getAll('keepPrinting').map(Number), condition: data.getAll('keepCondition').map(Number) },
+      languages: data.has('foreign') ? data.getAll('languages') : [],
+      keep: readKeep(data),
       sellers: data.get('sellers'),
       direct: data.has('direct'),
-      packageValue: Number.isFinite(extra) ? Math.min(10_000, Math.max(0, Math.round(extra * 100))) : 0,
+      packageValue: extra > 0 ? Math.min(10_000, extra) : 0,
     };
   };
   const update = () => {
-    keep.update(read());
-    estimate.textContent = duration(read());
+    const chosen = read();
+    languages.hidden = !form.elements.foreign.checked;
+    keep.update(chosen);
+    estimate.textContent = duration(chosen);
   };
+  // All that some card could change to. They only count while the box above them is ticked, and that
+  // has to be done anew for every plan.
+  const languages = h(
+    'div',
+    { class: 'languages', role: 'group', 'aria-label': 'Languages to allow' },
+    LANGUAGES.filter((name) => movable.some((i) => i.language !== name)).map((value) =>
+      h('label', { class: 'choice' }, h('input', { type: 'checkbox', name: 'languages', value, checked: true }), h('span', {}, value)),
+    ),
+  );
   const form = h(
     'form',
     {
@@ -114,7 +133,7 @@ export function setup({ cart, settings, last, onUndo, onStart }) {
         {},
         h('legend', {}, 'Printing'),
         radio('anySet', false, 'Same set as in the cart'),
-        radio('anySet', true, 'Any set', 'Magic and Yu-Gi-Oh! only. Other games keep their set.'),
+        radio('anySet', true, 'Any set', bound > 0 && `${count(bound, 'card keeps its set', 'cards keep their set')}, because others with the same name may not be the same card.`),
       ),
     h(
       'label',
@@ -131,6 +150,18 @@ export function setup({ cart, settings, last, onUndo, onStart }) {
           [5, 'Any condition'],
         ].map(([value, label]) => h('option', { value, selected: settings.condition === value }, label)),
       ),
+    ),
+    h(
+      'fieldset',
+      {},
+      h('legend', {}, 'Language'),
+      h(
+        'label',
+        { class: 'choice' },
+        h('input', { type: 'checkbox', name: 'foreign' }),
+        h('span', {}, 'Allow other languages this time', h('span', { class: 'hint' }, `Not every card is sold in other languages.${flexible ? ' Works best with any set.' : ''}`)),
+      ),
+      languages,
     ),
     keep.element,
     h(
@@ -156,7 +187,14 @@ export function setup({ cart, settings, last, onUndo, onStart }) {
         'span',
         { class: 'money' },
         '$',
-        h('input', { name: 'packageValue', inputmode: 'decimal', autocomplete: 'off', value: (settings.packageValue / 100).toFixed(2) }),
+        h('input', {
+          name: 'packageValue',
+          inputmode: 'decimal',
+          autocomplete: 'off',
+          pattern: DOLLARS,
+          title: 'An amount in dollars, for example 0.50',
+          value: (settings.packageValue / 100).toFixed(2),
+        }),
       ),
     ),
   );
@@ -208,7 +246,6 @@ export const nothingToMove = () => ({
 // --- During a run -------------------------------------------------------------------------------
 
 const PHASES = {
-  cart: () => ['Reading your cart', ''],
   prices: (p) => ['Reading prices', `Card ${p.done + 1} of ${p.total}: ${p.name}`],
   direct: () => ['Reading prices', 'TCGplayer Direct'],
   compare: () => ['Comparing sellers', ''],
@@ -240,6 +277,15 @@ export function running({ onCancel }) {
 
 // --- The plan -----------------------------------------------------------------------------------
 
+/** How many listings a plan is based on. If other languages were allowed, it also says how many of them that brought. */
+function basis(wants, { languages }) {
+  const sum = (list) => list.reduce((n, x) => n + x, 0);
+  const all = sum(wants.map((w) => w.offers.size));
+  const foreign = sum(wants.map((w) => [...w.offers.values()].filter((o) => !w.items.some((i) => i.language === o.language)).length));
+  const others = foreign ? `${foreign.toLocaleString('en-US')} of them in other languages` : 'none of them in another language';
+  return `Compared ${count(all, 'listing')}${languages.length ? `, ${others}` : ''}.`;
+}
+
 /** `kept`: whether some cards may not move or change because the user said so. */
 function headline({ saving, before, after }, { useful, kept }) {
   const fewer = before.packages.length - after.packages.length;
@@ -267,7 +313,17 @@ function changesOf(from, offer) {
   return [
     from.productId !== offer.productId && { kind: 'printing', field: from.setName === offer.setName ? 'name' : 'setName', worse: true },
     from.condition !== offer.condition && { kind: 'condition', field: 'condition', worse: offer.conditionId > from.conditionId },
+    from.language !== offer.language && { kind: 'language', field: 'language', worse: true },
   ].filter(Boolean);
+}
+
+/** Cards that change their language, and into which one, the most common one first. */
+function languageNote(packages, onSameLanguages) {
+  const changed = packages.flatMap((p) => p.cards).filter((c) => c.from && c.from.language !== c.offer.language);
+  const into = [...Map.groupBy(changed, (c) => c.offer.language)].map(([name, some]) => [name, copies(some)]).sort((a, b) => b[1] - a[1]);
+  if (!into.length) return null;
+  const text = into.length > 1 ? `language: ${into.map(([name, n]) => `${n} ${name}`).join(', ')}` : `to ${into[0][0]}`;
+  return h('div', { class: 'note offer' }, `${count(copies(changed), 'card changes', 'cards change')} ${text}`, button("Don't change languages", onSameLanguages, 'link'));
 }
 
 function cardRow(card, { onLock, onUnlock, onKeep, onRelease, nameOf, settings }) {
@@ -298,7 +354,7 @@ function cardRow(card, { onLock, onUnlock, onKeep, onRelease, nameOf, settings }
       h(
         'span',
         { class: 'was' },
-        `${kept.length > 1 ? 'Printing and condition' : kept[0] === 'printing' ? 'Printing' : 'Condition'} kept by you`,
+        `${capital(new Intl.ListFormat('en').format(kept))} kept by you`,
         link('Let it change', offer.name, () => onRelease(kept, item), release),
       ),
   );
@@ -344,7 +400,7 @@ function envelope(p, handlers, opened) {
  * `opened`: packages whose cards are shown; kept up to date as they are opened and closed.
  * `kept`: whether some cards may not move or change because the user said so.
  */
-export function plan({ result, listings, useful, kept, opened, onOpenAll, onEstablished, onMove, onSettings, ...rest }) {
+export function plan({ result, wants, useful, kept, opened, onOpenAll, onEstablished, onSameLanguages, onMove, onSettings, ...rest }) {
   const { before, after, dropped, moved, proven, gap } = result;
   const gone = new Set(dropped.map((p) => p.key));
   const names = new Map(before.packages.map((p) => [p.key, p.name]));
@@ -367,9 +423,10 @@ export function plan({ result, listings, useful, kept, opened, onOpenAll, onEsta
         'p',
         { class: 'soft verdict' },
         proven || gap === 0
-          ? `Compared ${count(listings, 'listing')}. No cheaper split of them exists.`
-          : `Compared ${count(listings, 'listing')}. A perfect split of them could save ${money(gap)} more at most.`,
+          ? `${basis(wants, rest.settings)} No cheaper split of them exists.`
+          : `${basis(wants, rest.settings)} A perfect split of them could save ${money(gap)} more at most.`,
       ),
+      languageNote(after.packages, onSameLanguages),
       unusual.length > 0 &&
         h('div', { class: 'note offer' }, `${count(unusual.length, 'new or low-rated seller')} in this plan`, button(unusual.length > 1 ? 'Leave them out' : 'Leave this one out', onEstablished, 'link')),
       h(
@@ -403,10 +460,10 @@ export function plan({ result, listings, useful, kept, opened, onOpenAll, onEsta
   };
 }
 
-export function noSaving({ result, listings, settings, onSettings }) {
+export function noSaving({ result, wants, settings, onSettings }) {
   const flexible = result.before.packages.some((p) => p.items.some(canChangeSet));
   const ideas = [
-    !settings.anySet && flexible && 'any set',
+    flexible && (settings.anySet ? !settings.languages.length && 'other languages' : 'any set'),
     settings.condition < 3 && 'more conditions',
     settings.sellers !== 'any' && 'all sellers',
     !settings.direct && 'TCGplayer Direct',
@@ -416,7 +473,7 @@ export function noSaving({ result, listings, settings, onSettings }) {
     focus: 'h3',
     body: [
       h('h3', {}, 'No cheaper split found'),
-      h('p', {}, `Your cart costs ${money(result.before.total)} in ${count(result.before.packages.length, 'package')}. Compared ${count(listings, 'listing')}.`),
+      h('p', {}, `Your cart costs ${money(result.before.total)} in ${count(result.before.packages.length, 'package')}. ${basis(wants, settings)}`),
       ideas.length > 0 && h('p', {}, `Allowing ${new Intl.ListFormat('en', { type: 'disjunction' }).format(ideas)} may open up savings.`),
       whatElse(result.before.packages),
     ],
@@ -435,7 +492,6 @@ export function moving({ title }) {
     update({ done, steps, name, adding }) {
       if (steps) bar.value = done / steps;
       detail.textContent = name ? `${adding ? 'Adding' : 'Removing'} ${name}. Keep this tab open.` : 'Checking the cart';
-      return null;
     },
   };
 }

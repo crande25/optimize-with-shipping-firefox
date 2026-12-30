@@ -3,17 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Install in Firefox: Optimize with Shipping</title>
+    <title>Install in Firefox: Optimize TCGPlayer shipping</title>
     <meta name="description" content="Lowers the total of a TCGplayer cart, shipping included." />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <main>
       <div>
-        <h1>Optimize with Shipping for Firefox</h1>
+        <h1>Optimize TCGPlayer shipping: add-on for Firefox</h1>
         <p>
-        Reduces the total checkout price of a TCGplayer cart by consolidating cards into fewer packages from
-        fewer sellers. It accepts a slightly higher card price where that eliminates a larger shipping charge.
+          Reduces the total checkout price of a TCGplayer cart by consolidating cards into fewer packages from
+          fewer sellers. It accepts a slightly higher card price where that eliminates a larger shipping charge.
         </p>
         <p><a class="button" href="https://github.com/crande25/optimize-with-shipping-firefox/releases/latest/download/optimize-with-shipping-firefox.xpi">Download for Firefox</a></p>
         <p class="soft">Firefox 140 or newer, on a computer. Signed by Mozilla. <a href="https://crande25.github.io/optimize-with-shipping-chrome/">For Chrome or Edge</a></p>
@@ -24,11 +24,18 @@
           <li>Pick the downloaded file and choose <strong>Add</strong>.</li>
           <li>Open your TCGplayer cart, or reload it.</li>
         </ol>
-        <p>To update, install the newest file the same way. Firefox doesn't look for new versions by itself.</p>
+        <p>To update, install the newest file the same way. Firefox doesn't look for new versions by itself. Version 0.3.0 was called "Optimize with Shipping". The new one replaces it and keeps your settings.</p>
         <h2>Use</h2>
         <ol>
-          <li>On your cart page, click <strong>Optimize with shipping</strong> below TCGplayer's own button.</li>
-          <li>Choose your settings, start, and look at the plan.</li>
+          <li>
+            On your cart page, click this button below TCGplayer's own one:
+            <img class="launch" src="button.png" width="632" height="144" alt="Optimize TCGPlayer shipping. Unofficial add-on, not by TCGplayer" />
+          </li>
+          <li>
+            Choose your settings and start. Cards keep their set and language, and never get worse, unless you allow it.
+            Other languages have to be allowed again for every plan.
+          </li>
+          <li>Look at the plan. You can keep single cards as they are, and the rest is worked out again.</li>
           <li><strong>Move cards</strong> changes the cart. <strong>Put the old cart back</strong> undoes it.</li>
         </ol>
         <h2>Good to know</h2>
@@ -46,10 +53,16 @@
         </p>
         <p class="soft"><a href="https://github.com/crande25/optimize-with-shipping-firefox">Source code and full instructions</a></p>
       </div>
-      <figure>
-        <img src="panel.png" width="920" height="1400" alt="The panel next to the cart: the total before and after, the packages that are left, and the button that moves the cards." />
-        <figcaption>A plan for a made-up cart</figcaption>
-      </figure>
+      <div>
+        <figure>
+          <img src="panel.png" width="920" height="1560" alt="The plan: $23.55 now and $9.64 after, the two packages that are left, one card that changes to Japanese, and the button that moves the cards." />
+          <figcaption>A plan for a made-up cart</figcaption>
+        </figure>
+        <figure>
+          <img src="settings.png" width="920" height="1528" alt="The settings: printing, condition, and the box that allows other languages, with a list of ten languages below it." />
+          <figcaption>Its settings, with any set and other languages allowed. Both are off unless you choose them.</figcaption>
+        </figure>
+      </div>
     </main>
   </body>
 </html>

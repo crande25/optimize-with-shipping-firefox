@@ -96,7 +96,7 @@ export class CartFull extends Error {}
 const TOO_MANY_ITEMS = 'CAPI-34';
 
 /** Adds copies of a listing. Returns false if TCGplayer turned that down, usually because it sold. */
-export async function addItem(client, { key, country }, { sku, sellerKey, direct, price, quantity }, { signal } = {}) {
+async function addItem(client, { key, country }, { sku, sellerKey, direct, price, quantity }, { signal } = {}) {
   const body = {
     sku,
     sellerKey,
@@ -117,7 +117,7 @@ export async function addItem(client, { key, country }, { sku, sellerKey, direct
   }
 }
 
-export async function setQuantity(client, { key }, id, quantity, { signal } = {}) {
+async function setQuantity(client, { key }, id, quantity, { signal } = {}) {
   if (quantity > 0) {
     await client.post(`${GATEWAY}/${key}/item/${id}/update`, { requestedQuantity: quantity, channelId: 0 }, { signal });
   } else {
@@ -128,20 +128,21 @@ export async function setQuantity(client, { key }, id, quantity, { signal } = {}
 /**
  * What the cart should hold, for the cards a plan touches.
  * @typedef {{ sku: number, sellerKey: string, sellerId: number, direct: boolean, price: number,
- *   productId: number, conditionId: number, group: string, name: string, quantity: number }} Holding
+ *   productId: number, conditionId: number, language: string, group: string, name: string, quantity: number }} Holding
  *   `quantity`: copies of this listing that should be in the cart, 0 = none.
- *   `group`: listings of the same card, from any set and in any condition.
+ *   `group`: listings of the same card, from any set, in any condition and language.
  *   `direct`, `price`: as the shop lists it. In the cart both can differ, see core/direct.js.
- * @typedef {{ group: string, productId?: number, limit: number, quantity: number }} Need
- *   How many copies of a card are wanted, the worst condition that is acceptable for them, and the
- *   only product, if it has to be a certain one.
+ * @typedef {{ group: string, productId?: number, limit: number, languages?: string[], quantity: number }} Need
+ *   How many copies of a card are wanted, the worst condition and the languages that are acceptable for
+ *   them, and the only product, if it has to be a certain one. Moves stored by earlier versions name no
+ *   languages: their groups have only one.
  * @typedef {{ listings: Holding[], needs: Need[] }} Target
  *   Every listing appears once.
  */
 
 /**
  * Old copies that have to stay because a new one didn't make it into the cart: as few as possible,
- * the cheapest first, and none in another printing or a worse condition than asked for.
+ * the cheapest first, and none in another printing or language or a worse condition than asked for.
  * @param {(x: Holding) => { quantity: number, ready: number }} here copies in the cart, and those of
  *   them the seller can still deliver
  * @returns {Map<string, number>} listing -> copies
@@ -153,7 +154,7 @@ function toKeep({ listings, needs }, here) {
   for (const [group, wanted] of Map.groupBy(needs, (n) => n.group)) {
     const mine = listings.filter((x) => x.group === group).sort((a, b) => a.price - b.price);
     const wishes = wanted.flatMap((n) => copies(n, n.quantity));
-    const isCard = (wish, x) => !wish.productId || wish.productId === x.productId;
+    const isCard = (wish, x) => (!wish.productId || wish.productId === x.productId) && (wish.languages?.includes(x.language) ?? true);
     const filled = [];
     /** Finds a wish for one more copy. Others may have to swap for it, but none of them goes without again. */
     const place = (x, tried = new Set()) => {

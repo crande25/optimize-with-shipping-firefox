@@ -6,6 +6,9 @@ export const cents = (dollars) => Math.round(Number(dollars) * 100);
 /** Best first. TCGplayer numbers them 1 to 5 in this order. */
 export const CONDITIONS = ['Near Mint', 'Lightly Played', 'Moderately Played', 'Heavily Played', 'Damaged'];
 
+/** What TCGplayer sells cards in, the way it spells them. English first, then the most common ones. */
+export const LANGUAGES = ['English', 'Japanese', 'Chinese (S)', 'Chinese (T)', 'Korean', 'Russian', 'German', 'French', 'Italian', 'Spanish', 'Portuguese'];
+
 /**
  * "Near Mint Foil - Japanese" -> { condition: 'Near Mint', conditionId: 1, language: 'Japanese' }.
  * `conditionId` is 0 for anything that isn't a graded single, such as "Unopened".

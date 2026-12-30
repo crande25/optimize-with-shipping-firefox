@@ -23,7 +23,7 @@ const SHOWN = 3;
  */
 
 /** One listing as the optimizer sees it, or null for kinds it must not touch. */
-export function toOffer(row, product = {}) {
+function toOffer(row, product = {}) {
   if (row.listingType && row.listingType !== 'standard') return null; // photo listings are one of a kind
   if (row.channelId) return null; // other sales channels fail silently when added
   const eligible = Boolean(row.directListing);
@@ -62,11 +62,11 @@ export function toOffer(row, product = {}) {
   };
 }
 
-const listingTerm = ({ printing, language, conditions, sellers }) => ({
+const listingTerm = ({ printing, languages, conditions, sellers }) => ({
   sellerStatus: 'Live',
   channelId: 0,
   ...(printing ? { printing: [printing] } : {}),
-  ...(language ? { language: [language] } : {}),
+  ...(languages ? { language: languages } : {}),
   ...(conditions ? { condition: conditions } : {}),
   ...(sellers === 'verified' ? { verifiedSeller: true } : {}),
 });

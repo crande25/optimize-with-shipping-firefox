@@ -4,10 +4,10 @@
  * a click in the panel.
  */
 
-/** TCGplayer said no (403) or "slow down" (429). */
+/** TCGplayer said no (403) or "slow down" (429). Status 0: it may have, but nobody can tell, see #send(). */
 export class Refused extends Error {
-  constructor(status, retryAt) {
-    super(`TCGplayer refused a request (${status}).`);
+  constructor(status, retryAt, options) {
+    super(status ? `TCGplayer refused a request (${status}).` : 'TCGplayer gave no answer and may have refused a request.', options);
     this.name = 'Refused';
     this.status = status;
     this.retryAt = retryAt;
@@ -44,7 +44,8 @@ export class Client {
   #cache = new Map();
   #queue = Promise.resolve();
   #last = -Infinity;
-  #blockedUntil = 0;
+  /** @type {Refused | null} the last one */
+  #refusal = null;
   #failedAt = -Infinity;
 
   /**
@@ -83,14 +84,16 @@ export class Client {
     this.#queue = run.catch(() => {});
     return key
       ? run.then((data) => {
-          this.#cache.set(key, { at: this.now(), data });
+          const at = this.now();
+          for (const [old, answer] of this.#cache) if (at - answer.at >= this.cacheMs) this.#cache.delete(old);
+          this.#cache.set(key, { at, data });
           return data;
         })
       : run;
   }
 
   /**
-   * Runs a task, and once more after a pause if a server of TCGplayer failed or an answer got lost.
+   * Runs a task, and once more after a pause if a server of TCGplayer failed or an answer took too long.
    * The task must do no harm the second time. A refusal is final.
    * @template T
    * @param {() => Promise<T>} task
@@ -109,9 +112,15 @@ export class Client {
     }
   }
 
+  /** Nothing is sent any more until the pause is over. */
+  #refuse(status, { seconds = 0, cause } = {}) {
+    this.#refusal = new Refused(status, this.now() + Math.max(PAUSE_AFTER_REFUSAL, seconds * 1000), { cause });
+    return this.#refusal;
+  }
+
   async #send(method, url, body, signal) {
     signal?.throwIfAborted();
-    if (this.now() < this.#blockedUntil) throw new Refused(429, this.#blockedUntil);
+    if (this.#refusal && this.now() < this.#refusal.retryAt) throw this.#refusal;
     const gap = this.#last + this.gapMs - this.now();
     if (gap > 0) await this.wait(gap);
     signal?.throwIfAborted();
@@ -131,14 +140,15 @@ export class Client {
       text = await response.text();
     } catch (error) {
       if (signal?.aborted) throw signal.reason;
+      // TCGplayer's firewall refuses without the headers that let a script read the answer. To us
+      // that looks like a connection that broke off, so such a failure counts as a refusal.
+      if (!late.signal.aborted && globalThis.navigator?.onLine !== false) throw this.#refuse(0, { cause: error });
       throw new Failed(0, String(error));
     } finally {
       late.clear();
     }
     if (response.status === 403 || response.status === 429) {
-      const seconds = Number(response.headers?.get?.('Retry-After')) || 0;
-      this.#blockedUntil = this.now() + Math.max(PAUSE_AFTER_REFUSAL, seconds * 1000);
-      throw new Refused(response.status, this.#blockedUntil);
+      throw this.#refuse(response.status, { seconds: Number(response.headers?.get?.('Retry-After')) || 0 });
     }
     let data = null;
     try {

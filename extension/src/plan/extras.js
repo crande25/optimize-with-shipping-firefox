@@ -5,7 +5,7 @@ const SITE = 'https://www.tcgplayer.com';
 /** If more than this is missing, free shipping is too far away to mention it. */
 const FEW_DOLLARS = 1000;
 
-/** A game the way TCGplayer spells it in addresses: "flesh & blood tcg" -> "flesh-and-blood-tcg". */
+/** A game the way TCGplayer spells it in addresses: "dice & dragons tcg" -> "dice-and-dragons-tcg". */
 const inAddress = (game) => game.replace('&', 'and').replace(/[^a-z\d]+/g, '-');
 
 /**

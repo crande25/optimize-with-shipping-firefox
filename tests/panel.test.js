@@ -41,7 +41,7 @@ async function testPanel(t, path) {
       cart: () => page.run('return shop.total()'),
       /** Ticks or unticks the first visible box whose name starts like this. */
       tick: (label) => page.run(`
-        const b = [...${ROOT}.querySelectorAll('input[type=checkbox][aria-label]')].find((x) => x.checkVisibility() && x.ariaLabel.startsWith(${JSON.stringify(label)}));
+        const b = [...${ROOT}.querySelectorAll('input[type=checkbox]')].find((x) => x.checkVisibility() && (x.ariaLabel ?? x.labels[0].innerText).startsWith(${JSON.stringify(label)}));
         if (!b) throw new Error('No box ' + ${JSON.stringify(label)});
         b.click();`),
       /** At a phone's width and a desktop's: nothing sticks out, nothing has to be scrolled sideways. */
@@ -139,6 +139,48 @@ async function testPanel(t, path) {
       clean(p);
     }),
 
+    t.test('an amount can have a dollar sign, and one that makes no sense is pointed out', async () => {
+      const p = await start('cards=6', { settings: { packageValue: 'abc' } });
+      await p.until(/ in \d+ packages?$/);
+      await p.press('Optimize');
+      const state = () => p.page.run(`
+        const { name, validity } = ${ROOT}.activeElement;
+        return { name, wrong: validity.patternMismatch, runs: Boolean(app.run) };`);
+      assert.deepEqual(await state(), { name: 'packageValue', wrong: true, runs: false });
+      const amounts = await p.page.run(`
+        const field = ${ROOT}.querySelector('[name=packageValue]');
+        return ['', '0', '.5', '0,50', ' $ 2.5 ', '3.', '-1', '1,000.50', '.', '2 dollars'].filter((text) => {
+          field.value = text;
+          return field.checkValidity();
+        });`);
+      assert.deepEqual(amounts, ['', '0', '.5', '0,50', ' $ 2.5 ', '3.']);
+      await p.page.run(`${ROOT}.querySelector('[name=packageValue]').value = ' $ 2,5 '`);
+      await optimize(p);
+      assert.equal(await p.page.run("return saved.get('settings').packageValue"), 250);
+      clean(p);
+    }),
+
+    t.test('a run that is cancelled in the last moment shows no plan', async () => {
+      const p = await start('cards=12');
+      await p.until(/ in \d+ packages?$/);
+      await p.page.run(`
+        window.gate = Promise.withResolvers();
+        const { set } = app.storage;
+        app.storage.set = async (key, value) => {
+          if (key === 'stock') await Promise.all([gate.promise, (window.late = true)]);
+          return set(key, value);
+        };`);
+      await p.press('Optimize');
+      await p.page.until('window.late', 'the end of the search');
+      await p.press('Cancel');
+      await p.until(/ in \d+ packages?$/);
+      await p.page.run('gate.resolve()');
+      await p.page.until('!app.run', 'the end of the run');
+      assert.match(await p.text(), /^\d+ cards in/, 'the settings stay where they are');
+      await optimize(p);
+      clean(p);
+    }),
+
     t.test('some cards keep their printing or condition, as chosen in the settings', async () => {
       const p = await start('cards=27&sets=5&notes', { settings: { anySet: 'false', condition: 0 } });
       const section = `${ROOT}.querySelector('.keep')`;
@@ -156,16 +198,16 @@ async function testPanel(t, path) {
         (field[0] ?? field).dispatchEvent(new Event('change', { bubbles: true }));`);
       await p.page.run(`${section}.open = true`);
       assert.deepEqual(await shown(), { summary: 'Keep some cards as they are All kept', columns: [], rows: 0, all: [] });
-      assert.match(await p.text(), /Allow any set or a lower condition there to choose card by card\./);
+      assert.match(await p.text(), /Allow any set, a lower condition or other languages there to choose card by card\./);
       await set('condition', '3');
       assert.deepEqual(await shown(), { summary: 'Keep some cards as they are None kept', columns: ['Card', 'Condition'], rows: 27, all: [false] });
       await set('anySet', 'true');
       assert.deepEqual((await shown()).columns, ['Card', 'Printing', 'Condition']);
       await p.tick('Keep the printing of all cards');
       assert.deepEqual(await shown(), { summary: 'Keep some cards as they are 27 of 27 kept', columns: ['Card', 'Printing', 'Condition'], rows: 27, all: [true, false] });
-      await p.tick('Keep the printing of Sol Ring');
-      await p.tick('Keep the condition of Sol Ring');
-      await p.tick('Keep the condition of Ponder');
+      await p.tick('Keep the printing of Brass Compass');
+      await p.tick('Keep the condition of Brass Compass');
+      await p.tick('Keep the condition of Daydream');
       assert.deepEqual((await shown()).all, ['some', 'some']);
       await p.fits();
       // What can't be seen for a while isn't forgotten.
@@ -180,9 +222,9 @@ async function testPanel(t, path) {
         })),
       }`);
       assert.deepEqual([keep.printing.length, keep.condition.length], [26, 2]);
-      const [free, ...others] = cards.sort((a, b) => /^Sol Ring/.test(b.name) - /^Sol Ring/.test(a.name));
+      const [free, ...others] = cards.sort((a, b) => /^Brass Compass/.test(b.name) - /^Brass Compass/.test(a.name));
       assert.ok(!keep.printing.includes(free.sku) && others.every((c) => c.sameSet && keep.printing.includes(c.sku)));
-      assert.ok(cards.every((c) => !c.worse || !/^(Sol Ring|Ponder)/.test(c.name)));
+      assert.ok(cards.every((c) => !c.worse || !/^(Brass Compass|Daydream)/.test(c.name)));
       assert.ok(others.some((c) => c.worse), 'the others may be worse');
       await p.press('Show cards');
       assert.match(await p.text(), /Printing and condition kept by you Let it change/);
@@ -195,12 +237,12 @@ async function testPanel(t, path) {
       await optimize(p);
       await p.press('Show cards');
       const now = () => p.page.run(`return {
-        saving: app.result.saving, sent: app.client.sent, keep: app.settings.keep, stored: saved.get('settings').keep,
+        saving: app.result.saving, sent: app.client.sent, prices: shop.requests.filter((r) => !r.includes('shippinginfo')).length, keep: app.settings.keep, stored: saved.get('settings').keep,
         focus: ${ROOT}.activeElement.innerText, row: ${ROOT}.activeElement.closest('li')?.innerText.replace(/\\s+/g, ' '),
         open: [...${ROOT}.querySelectorAll('.envelope details')].every((e) => e.open),
       }`);
       const first = await now();
-      await p.press('Keep Commander Masters');
+      await p.press('Keep Coral Coast');
       await p.until(/^Save/);
       const second = await now();
       assert.deepEqual([second.keep.printing.length, second.keep.condition.length], [1, 0]);
@@ -221,10 +263,114 @@ async function testPanel(t, path) {
         await p.until(/^Save/);
       }
       const last = await now();
-      assert.deepEqual(last.stored, { printing: [], condition: [] });
+      assert.deepEqual(last.stored, { printing: [], condition: [], language: [] });
       assert.equal(last.saving, first.saving);
-      assert.equal(last.sent, third.sent, 'nothing has to be asked again');
+      // A plan on the way may have a new seller, whose shipping rate is checked.
+      assert.equal(last.prices, third.prices, 'no price has to be asked again');
       assert.ok(last.focus);
+      clean(p);
+    }),
+
+    t.test('other languages have to be allowed anew for every plan', async () => {
+      const p = await start('cards=20&sets=3&foreign=0.4', { settings: { anySet: 'true' } });
+      const form = () => p.page.run(`
+        ${ROOT}.querySelector('.keep').open = true;
+        const seen = (e) => e.checkVisibility();
+        const boxes = [...${ROOT}.querySelectorAll('[name=languages]')].filter(seen);
+        return {
+          allowed: ${ROOT}.querySelector('[name=foreign]').checked, languages: boxes.map((b) => b.value), ticked: boxes.filter((b) => b.checked).length,
+          columns: [...${ROOT}.querySelectorAll('.keep thead th')].filter(seen).map((e) => e.innerText), stored: Object.keys(saved.get('settings') ?? {}),
+        };`);
+      const plan = () => p.page.run(`return {
+        languages: [...new Set(app.result.after.packages.flatMap((x) => x.cards).filter((c) => c.from).map((c) => c.offer.language))].sort(),
+        kept: app.settings.keep.language, stored: saved.get('settings'), text: ${ROOT}.querySelector('main').innerText.replace(/\\s+/g, ' '), focus: ${ROOT}.activeElement.innerText,
+      }`);
+      const again = async () => {
+        const { allowed, languages, columns, stored } = await form();
+        assert.deepEqual({ allowed, languages, columns }, { allowed: false, languages: [], columns: ['Card', 'Printing'] });
+        assert.ok(stored.includes('keep') && !stored.includes('languages'), 'the other settings are stored');
+      };
+      assert.equal((await form()).allowed, false);
+
+      // All languages but the one all cards are in. Without Chinese, there is only Japanese in this shop.
+      await p.tick('Allow other languages this time');
+      const { languages, ticked, columns } = await form();
+      assert.deepEqual([languages.length, languages.includes('English'), ticked, columns], [10, false, 10, ['Card', 'Printing', 'Language']]);
+      await p.fits();
+      await p.tick('Chinese (S)');
+      await optimize(p);
+      const first = await plan();
+      assert.deepEqual(first.languages, ['English', 'Japanese']);
+      assert.match(first.text, /Compared [\d,]+ listings, [\d,]+ of them in other languages\. .*\d+ cards? changes? to Japanese Don't change languages/);
+      await p.press('Show cards');
+      await p.fits();
+
+      // One card stays in English, then all of them do.
+      await p.press('Keep English');
+      await p.until(/^Save/);
+      const second = await plan();
+      assert.deepEqual([second.kept.length, second.stored.keep.language, second.focus], [1, second.kept, 'Let it change']);
+      assert.match(second.text, /Language kept by you Let it change/);
+      assert.ok(!('languages' in second.stored));
+      await p.press('Let it change');
+      await p.until(/^Save/);
+      assert.deepEqual((await plan()).languages, first.languages);
+      await p.press("Don't change languages");
+      await p.until(/^Save/);
+      const third = await plan();
+      assert.deepEqual(third.languages, ['English']);
+      assert.doesNotMatch(third.text, /language/);
+
+      // Back in the settings, after another plan with Japanese cards, and after closing the panel.
+      await p.press('Change settings');
+      await p.until(/^\d+ cards in/);
+      await again();
+      await p.tick('Allow other languages this time');
+      await optimize(p);
+      assert.match((await plan()).text, /cards? changes? language: \d+ \w+( \(S\))?, \d+ \w+/);
+      await p.press('Change settings');
+      await p.until(/^\d+ cards in/);
+      await again();
+      await p.tick('Allow other languages this time');
+      await optimize(p);
+      const before = await p.cart();
+      const planned = await p.page.run('return app.result.after.total');
+      await p.press('Move');
+      await p.until(/^Moved \d+ cards$/);
+      assert.equal((await p.cart()).total, planned);
+      await p.press('Close');
+      await p.page.run(`document.getElementById('button').shadowRoot.querySelector('button').click()`);
+      await p.until(/^\d+ cards in/);
+      await again();
+      // Now that some cards are Japanese, English is another language as well.
+      await p.tick('Allow other languages this time');
+      assert.ok((await form()).languages.includes('English'));
+      await p.fits();
+      await p.press('Put the old cart back');
+      await p.until(/^Old cart restored$/);
+      assert.deepEqual(await p.cart(), before);
+      clean(p);
+    }),
+
+    t.test('says so where there is nothing in other languages, and which cards keep their set', async () => {
+      const p = await start('cards=0');
+      await p.until(/empty/i);
+      await p.page.run(`
+        shop.products.push({ productId: 8888, productName: 'Golden Goose', setName: 'Coral Coast' }, { productId: 8889, productName: 'Silver Swan', setName: 'Coral Coast', game: 'Dice Dragons' });
+        for (const productId of [8888, 8889]) {
+          shop.skus.set(productId * 10 + 1, { productId, conditionId: 1, printing: 'Normal' });
+          for (const [i, price] of [200, 100].entries()) shop.addListing({ sku: productId * 10 + 1, seller: shop.sellers[productId % 2 + 2 * i + 1], price, quantity: 1 });
+          shop.put(shop.listings.at(-2));
+        }
+        app.close();
+        document.getElementById('button').shadowRoot.querySelector('button').click();`);
+      await p.until(/^2 cards in/);
+      assert.match(await p.text(), /Any set 1 card keeps its set, because others with the same name may not be the same card\./);
+      await p.tick('Allow other languages this time');
+      await p.fits();
+      await optimize(p);
+      assert.match(await p.text(), /Compared 4 listings, none of them in another language\./);
+      assert.doesNotMatch(await p.text(), /change languages/);
       clean(p);
     }),
 
@@ -241,7 +387,7 @@ async function testPanel(t, path) {
         const move = ${ROOT}.querySelector('footer .primary');
         return { move: move.innerText, disabled: move.disabled, busy: ${ROOT}.querySelector('main').ariaBusy, kept: app.settings.keep.printing.length };`);
       const waiting = { move: 'Working out the split', disabled: true, busy: 'true', kept: 0 };
-      await p.press('Keep Commander Masters');
+      await p.press('Keep Coral Coast');
       assert.deepEqual(await state(), waiting);
       await p.press('Hide cards');
       assert.deepEqual(await state(), waiting);
@@ -257,8 +403,8 @@ async function testPanel(t, path) {
       await optimize(p);
       await p.press('Show cards');
       await p.page.run('window.gate = Promise.withResolvers()');
-      await p.press('Keep Commander Masters');
-      await p.page.run(`[...${ROOT}.querySelectorAll('button')].filter((b) => b.innerText === 'Keep Commander Masters')[1].click()`);
+      await p.press('Keep Coral Coast');
+      await p.page.run(`[...${ROOT}.querySelectorAll('button')].filter((b) => b.innerText === 'Keep Coral Coast')[1].click()`);
       assert.deepEqual(await state(), waiting);
       await p.page.run('gate.resolve()');
       await p.until(/^Save/);
@@ -275,7 +421,7 @@ async function testPanel(t, path) {
       const now = () => p.page.run(`return { keep: app.settings.keep, stored: saved.get('settings').keep, saving: app.result.saving, heading: ${ROOT}.querySelector('h3').innerText }`);
       const before = await now();
       await p.page.run('shop.intercept = () => [429, []]');
-      await p.press('Keep Commander Masters');
+      await p.press('Keep Coral Coast');
       await p.until(/refused a request/);
       await p.press('Back to the plan');
       await p.until(/^Save/);
@@ -324,8 +470,8 @@ async function testPanel(t, path) {
       const [name, text, ...link] = planned[0];
       const [, missing, less] = /^Add \$([\d.]+) for free shipping, \$([\d.]+) less in total$/.exec(text);
       assert.match(planned[1][1], /^Add \$[\d.]+ for free shipping, \$[\d.]+ more in total$/);
-      const key = await p.page.run(`return shop.sellers.find((s) => s.name === ${JSON.stringify(name)}).sellerKey`);
-      assert.deepEqual(link, [`https://www.tcgplayer.com/sellers/${name.replaceAll(' ', '-')}/${key}?productLineName=magic`, '_blank', 'Shop this seller', `Shop this seller: ${name}, opens in a new tab`]);
+      const { key, game } = await p.page.run(`return { key: shop.sellers.find((s) => s.name === ${JSON.stringify(name)}).sellerKey, game: shop.game.toLowerCase() }`);
+      assert.deepEqual(link, [`https://www.tcgplayer.com/sellers/${name.replaceAll(' ', '-')}/${key}?productLineName=${game}`, '_blank', 'Shop this seller', `Shop this seller: ${name}, opens in a new tab`]);
       await p.fits();
       await p.press('Show cards');
       await p.fits();
@@ -369,7 +515,7 @@ async function testPanel(t, path) {
       const direct = await start('cards=0');
       await direct.until(/empty/i);
       await direct.page.run(`
-        shop.products.push({ productId: 8888, productName: 'Black Lotus', setName: 'Commander Masters' });
+        shop.products.push({ productId: 8888, productName: 'Golden Goose', setName: 'Coral Coast' });
         shop.skus.set(88881, { productId: 8888, conditionId: 1, printing: 'Normal' });
         shop.put(shop.addListing({ sku: 88881, seller: shop.sellers.find((s) => s.direct), price: 4601, quantity: 1, direct: true }));
         app.close();
@@ -387,7 +533,7 @@ async function testPanel(t, path) {
       await p.press('Move');
       await p.until(/^Moved \d+ cards$/);
       assert.ok((await p.cart()).total < before.total);
-      assert.ok(p.page.errors.length && p.page.errors.every((e) => e.startsWith('Optimize with shipping: no answer from the exact solver.')), p.page.errors.join());
+      assert.ok(p.page.errors.length && p.page.errors.every((e) => e.startsWith('Optimize TCGPlayer shipping: no answer from the exact solver.')), p.page.errors.join());
     }),
 
     t.test('a refused request stops everything', async () => {
@@ -436,7 +582,7 @@ async function testPanel(t, path) {
       assert.match(await p.text(), /Reload the page/);
       assert.ok((await p.buttons()).includes('Reload page'));
       await p.fits();
-      assert.ok(p.page.errors.every((e) => e.startsWith('Optimize with shipping:')), 'nothing is left uncaught');
+      assert.ok(p.page.errors.every((e) => e.startsWith('Optimize TCGPlayer shipping:')), 'nothing is left uncaught');
     }),
 
     ...[['break=6&times=1', 'an error'], ['silent=4&limit=300', 'an answer that never comes']].map(([trouble, name]) =>
@@ -574,7 +720,7 @@ async function testPanel(t, path) {
     }),
 
     t.test('games that keep their set offer no choice of printing', async () => {
-      const p = await start('cards=12&game=Pokemon&sealed');
+      const p = await start('cards=12&game=Dice%20Dragons&sealed');
       await p.until(/ in \d+ packages/);
       const text = await p.text();
       assert.doesNotMatch(text, /Any set/);
@@ -590,7 +736,7 @@ async function testPanel(t, path) {
       await p.until(/ in \d+ packages?/);
       await p.page.run(`${ROOT}.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }))`);
       assert.equal(await p.page.run('return app.isOpen'), false);
-      assert.equal(await p.page.run(`return document.getElementById('button').shadowRoot.activeElement?.innerText`), 'Optimize with shipping');
+      assert.equal(await p.page.run(`return document.getElementById('button').shadowRoot.activeElement?.innerText`), 'Optimize TCGPlayer shipping\nUnofficial add-on, not by TCGplayer');
       clean(p);
     }),
   ]);

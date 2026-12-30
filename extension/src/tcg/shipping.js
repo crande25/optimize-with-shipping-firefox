@@ -6,7 +6,7 @@ const PAGE = 50;
 
 /** TCGplayer Direct's seller number in the shipping tables. The rate is only used if that lookup fails. */
 export const DIRECT_ID = -1;
-export const DIRECT_RATE = { under: 399, over: 0, threshold: 5000 };
+const DIRECT_RATE = { under: 399, over: 0, threshold: 5000 };
 /** Subscribers pay nothing for Direct orders within the US, however small. */
 export const FREE = { under: 0, over: 0, threshold: 0 };
 /** Normal orders below this pay at least the small-order charge, at or above it the seller's own rate. */

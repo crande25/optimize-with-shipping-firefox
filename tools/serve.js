@@ -10,10 +10,9 @@ const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascrip
 /** @returns {Promise<{ address: string, close: () => void }>} `port` 0 picks a free one */
 export async function serve(port = 0) {
   const server = createServer(async (request, response) => {
-    const path = normalize(decodeURIComponent(new URL(request.url, 'http://localhost').pathname));
-    const file = join(root, path);
-    if (!file.startsWith(root)) return void response.writeHead(403).end();
     try {
+      const file = join(root, normalize(decodeURIComponent(new URL(request.url, 'http://localhost').pathname)));
+      if (!file.startsWith(root)) return void response.writeHead(403).end();
       const data = await readFile(file);
       response.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' }).end(data);
     } catch {

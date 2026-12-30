@@ -3,6 +3,108 @@
 Newest first. "For users" lists what you notice when using the extension, "Internals" is for
 anyone working on the code.
 
+## 1.0.0 (December 29, 2026)
+
+Everything since 0.3.0. There was a 0.4.0 in between, but not on GitHub.
+
+### For users
+
+- The instructions and install pages show the new button, the settings with other languages, and a plan that uses
+  them. They also say what happens to version 0.3.0 when you update.
+- New: cards can change to other languages if you allow it. Tick "Allow other languages this time" in the settings
+  and untick the languages you don't want. It is off by default and counts for one plan only, so it has to be
+  ticked every time. The plan says how many cards change and into which languages. "Keep English" keeps a single
+  card in its language, and "Don't change languages" works out a plan without the others. It takes no more
+  requests than before. Cards keep their language where TCGplayer sells every language as a product of its own.
+  Tested on TCGplayer with four cards on December 29: $119.84 before, $98.54 with "Any set", $73.69 with other
+  languages as well. TCGplayer's cart showed the same total after the move, and the old cart came back.
+- The extension is for all card games on TCGplayer, so the panel and the instructions no longer name one. If some
+  cards keep their set with "Any set", the panel says how many and why.
+- The add-on is called "Optimize TCGPlayer shipping" now, and so is its button. Before, it was "Optimize with
+  shipping". Settings and the last move stay.
+- The button no longer looks like a part of TCGplayer: the colour of kraft paper, a dashed edge, a parcel, and
+  the line "Unofficial add-on, not by TCGplayer". It is where it was. The panel and the icon have the same
+  colours.
+- "Any set" works for the cards of one game only. In 0.3.0 it also worked for a second one, whose cards keep
+  their set now.
+- If TCGplayer refuses requests, the add-on really stops now. TCGplayer's firewall refuses in a way that browsers
+  hide from add-ons: it looks like a connection that broke off. Before, such a request was sent a second time,
+  and "Try again" worked at once. Now nothing is repeated, and there is a pause of a minute as after any other
+  refusal. If your own connection breaks off for a moment, you have to wait for that minute as well.
+- "Pay extra for fewer packages" understands "$2" and amounts with spaces. Before, those counted as $0 without
+  a word. What isn't an amount is pointed out now, and the run doesn't start.
+- The button no longer jumps to the corner of the window for a second when the page redraws itself. That
+  could happen once TCGplayer's own button had been missing for five seconds in total.
+- After "Cancel" in the very last moment of a run, the plan no longer shows up anyway.
+
+### Internals
+
+- `tools/make-pictures.js` (new), `npm run pictures`: takes `docs/button.png`, `docs/settings.png` and
+  `docs/panel.png` from the preview. The one picture there was before had been taken by hand.
+- The version went from 0.4.0 to 1.0.0 in `manifest.json` and `package.json`, because 0.4.0 is already published and
+  Mozilla signs every version only once.
+- Other languages: `rulesFor()` in `plan/wants.js` says which ones a card may have, from the new setting
+  `languages` and the new list `keep.language`. A want has `filter.languages`, a list, instead of
+  `filter.language`, and `listingTerm()` in `tcg/market.js` sends it. The `group` of a want no longer contains
+  the language. `LANGUAGES` in `tcg/listing.js` are those TCGplayer has.
+- `plan/wants.js`: `KINDS` names what a card can keep. `keptOf()`, `keepAfter()`, `choose()` in `ui/app.js` and the
+  table in `ui/keep.js` work with any number of kinds. Settings stored by earlier versions have no
+  `keep.language`, which counts as an empty list.
+- `ui/app.js`: `remember()` stores the settings without `languages`, and `setup()` in `ui/views.js` never ticks
+  the box. That is what makes the option count for one plan only.
+- `plan/model.js`: of two copies at the same price from the same seller, the one in a language you have the card
+  in comes first, before the better condition.
+- `plan/describe.js`: moved copies are paired with the most similar ones they replace. Before, it was the first
+  one, and two copies that only change sellers would have been said to swap their languages or sets.
+- `tcg/cart.js`: stored moves name the `language` of every listing and the `languages` of every need, so that no
+  copy in a wrong language stays when something sells out during a move. Those of earlier versions name none
+  and still work.
+- `ui/views.js`: `plan()` and `noSaving()` get the wants instead of the number of listings, to say how many of
+  them are in other languages.
+- With the option off, plans and requests are the same as before in 144 made-up carts. With it, the same total was
+  possible with one card less in another language for 36 of 582 changed copies. Most of these carts just reach
+  free shipping. The solver has no preference there, because that would cost it the proof.
+- No game, set or real card is named any more, with two exceptions: `SAME_NAME_SAME_CARD` in `plan/wants.js`
+  has TCGplayer's name of the game for which "Any set" works, and `GAME` in `tests/fake-tcg.js` has the same one,
+  because the tests of "Any set" depend on it. The preview has made-up cards and sets, and the parameter `foreign`.
+- README: the tables name no games. The results of two more games are back in the second one, which were in
+  the README of 0.3.0.
+- Tests: seven new ones for languages in `tests/flow.test.js` and two in `tests/panel.test.js`. `tests/fuzz.js` and
+  `tests/tiny.js` try them as well, and the made-up shop has cards in two other languages. The test for keeping a
+  card with a click counts lookups of prices instead of all requests: a plan on the way can have a new seller,
+  whose shipping rate is checked. It had only passed because of the names the cards had before.
+- `tcg/client.js`: a request that fails without an answer, although the browser is online and the time limit isn't
+  reached, throws `Refused` with status 0 instead of `Failed`, with the browser's error as its `cause`. During the
+  pause the same error is thrown again. Found on TCGplayer on December 29: its firewall answered the preflight
+  request of a Chrome without a window with 403 and without CORS headers, so `fetch()` only said "Failed to
+  fetch". `refuse()` in `tests/site.js` does the same, and `tests/extension.test.js` tries it in all browsers.
+- `main.js`: `waited` starts anew whenever the site's button is there.
+- `tcg/client.js`: a new answer in the cache throws out those that are too old. Six runs with 300 answers each,
+  eleven minutes apart, left 34 MB before and 12 MB now.
+- `ui/app.js`: `begin()` and `optimize()` look for a cancellation after the last thing they wait for.
+- `ui/views.js`: `typedCents()` and the pattern `DOLLARS` for amounts. The phase `cart`, which nobody reported, is
+  gone, and the form is read once per change instead of twice.
+- `ui/styles.js`: the rules for the panel's buttons are only in the styles of the panel, not in those of the
+  button on the page.
+- `addItem()` and `setQuantity()` in `tcg/cart.js`, `toOffer()` in `tcg/market.js` and `DIRECT_RATE` in
+  `tcg/shipping.js` are no longer exported, because only their own files use them. `core/exact.js` lost a
+  variable without a use.
+- `tools/serve.js` answers addresses it can't decode with 404 instead of ending.
+- New tests: requests and moves that break off; the button after a redraw and in the corner, in all browsers; a
+  cart with cards of two games; typed amounts; a run cancelled in the last moment. Each one fails when its fix or
+  rule is taken out. In `tests/fake-tcg.js` a product can have a `game` of its own. Seller names in the tests are
+  made up.
+- `tests/fuzz.js`: a full cart no longer counts as a failure in the last part, which is about something else. That
+  happened with seed 3475.
+- README: signed-in carts and subscribers are "not tested", because nobody can know that "nobody has tried".
+- `ui/launch.js` (new): `launchButton()` makes the button for the cart page and for the preview, which had a copy
+  of its own.
+- `ui/styles.js`: new colours, with `--edge` for the frames of fields, `--focus`, `--kraft` and `--kraft-deep`.
+  `tools/make-icons.js` and `docs/style.css` follow them.
+- `plan/wants.js`: one rule for names of versions, `VERSION`, instead of one per game.
+- `manifest.json` has no `short_name` any more, the name is short enough. The id for Firefox, the names of the
+  packages and the addresses of the repositories are the same as before, so updates and links keep working.
+
 ## 0.3.0 (December 29, 2026)
 
 The first version on GitHub.
@@ -22,8 +124,8 @@ The first version on GitHub.
   Tested on TCGplayer on December 29: its cart named the same $0.94, and one more card for $1.19 from
   this seller made the total $0.30 lower.
 - New: single cards can keep their set or condition while the others may change. Choose them under "Keep
-  some cards as they are" in the settings, or in the plan with a link such as "Keep Near Mint" or "Keep
-  Dominaria Remastered". "Let it change" takes it back. The choice moves along with the card, and stays
+  some cards as they are" in the settings, or in the plan with a link such as "Keep Near Mint" or one that
+  names the set. "Let it change" takes it back. The choice moves along with the card, and stays
   when you put the old cart back. Tested on TCGplayer with 8 cards on December 28: its cart showed the
   $7.03 the panel had promised, and the kept card had kept its set.
 - Cheaper plans if the cart holds the same card in two conditions: before, copies that both could use were
@@ -79,8 +181,8 @@ The first version on GitHub.
 - Plans follow TCGplayer's rule for Direct: a seller's cards ship with Direct only if everything in
   the cart from this seller can, and only as long as TCGplayer has enough copies. Before, a cart
   could cost more after moving than the plan said.
-- "Any set" finds all versions of a card, also those with a note in the name such as "Sol Ring
-  (0245)" or "(Borderless)". It no longer takes art cards, tokens or other cards with a similar name.
+- "Any set" finds all versions of a card, also those with a note in the name such as "(0245)" or
+  "(Borderless)". It no longer takes art cards, tokens or other cards with a similar name.
 - Cards that sold out while they were in the cart are replaced if somebody else has them. Before,
   the plan could count on them.
 - A full cart is changed in rounds. If that is not possible either, the panel says so and nothing is
@@ -105,7 +207,7 @@ The first version on GitHub.
 - The time estimate follows the chosen printing setting.
 - "Optimize with shipping" button on the cart page, with a panel that shows the settings, the plan
   with every card that moves, and what you save.
-- Settings: same or any set (Magic and Yu-Gi-Oh! only), worst condition, verified sellers only,
+- Settings: same or any set (for one game only), worst condition, verified sellers only,
   TCGplayer Direct, and what one package less is worth to you. They are remembered.
 - "Keep it there" leaves a card with its seller and works out the rest again without new requests.
 - Moving the cards changes the cart, "Put the old cart back" undoes it. A move that was interrupted

@@ -4,7 +4,7 @@ import { CartFull, reach, readCart, readItems } from '../tcg/cart.js';
 import { keyOf } from '../tcg/listing.js';
 import { DEFAULTS, adjust, optimize } from '../optimize.js';
 import { learnStock, recall } from '../plan/stock.js';
-import { keepAfter, keptOf } from '../plan/wants.js';
+import { KINDS, keepAfter, keptOf } from '../plan/wants.js';
 import { count, h, money, svg } from './dom.js';
 import { isLocked, withLock } from './lock.js';
 import { panelStyles } from './styles.js';
@@ -31,7 +31,7 @@ export class App {
    */
   constructor({ client, storage, reload, exact, shownCart = () => ({}) }) {
     Object.assign(this, { client, storage, reload, exact, shownCart });
-    this.title = 'Optimize with shipping';
+    this.title = 'Optimize TCGPlayer shipping';
     this.main = h('main', { tabindex: '-1' });
     this.footer = h('footer');
     this.live = h('div', { class: 'hush', 'aria-live': 'polite' });
@@ -136,6 +136,7 @@ export class App {
       this.cart = await readCart(this.client, { shown: this.shownCart(), signal });
       this.settings = { ...DEFAULTS, ...(await this.storage.get('settings')) };
       const move = await this.stored();
+      signal.throwIfAborted();
       // The last move can be undone for as long as the cart is exactly as it left it.
       this.last = move?.status === 'moved' && this.cart.items.length && sameLines(move.left, linesOf(this.cart.items)) ? move : null;
       this.showSetup();
@@ -151,10 +152,15 @@ export class App {
     else this.show(views.setup({ cart, settings, last, onUndo, onStart: (chosen) => this.optimize(chosen) }));
   }
 
+  /** Stores the settings for next time. Other languages are allowed for one plan only, so they are left out. */
+  remember({ languages, ...settings }) {
+    return this.storage.set('settings', settings);
+  }
+
   optimize(settings) {
     return this.guard(async (signal) => {
       this.settings = settings;
-      await this.storage.set('settings', settings);
+      await this.remember(settings);
       const view = views.running({
         onCancel: () => {
           this.run?.abort();
@@ -175,8 +181,8 @@ export class App {
           if (phase) this.live.textContent = phase;
         },
       });
-      signal.throwIfAborted();
       await this.storage.set('stock', [...session.stock]);
+      signal.throwIfAborted();
       Object.assign(this, { session, locks: new Set(), opened: new Set(), choice: null, adjusted: false });
       this.showPlan(result);
     }, () => this.optimize(settings));
@@ -186,7 +192,7 @@ export class App {
   showPlan(result, { home, keepPlace = Boolean(home) } = {}) {
     const { session, settings, locks, opened } = this;
     this.result = result;
-    const listings = session.wants.reduce((n, w) => n + w.offers.size, 0);
+    const { wants } = session;
     const fewer = result.before.packages.length - result.after.packages.length;
     const useful = result.moved > 0 && (result.saving > 0 || fewer > 0);
     const onSettings = () => {
@@ -194,14 +200,14 @@ export class App {
       this.showSetup();
     };
     if (!useful && !this.adjusted) {
-      this.show(views.noSaving({ result, listings, settings, onSettings }));
+      this.show(views.noSaving({ result, wants, settings, onSettings }));
       return;
     }
     const place = this.main.scrollTop;
     this.show(
       views.plan({
         result,
-        listings,
+        wants,
         useful,
         kept: locks.size > 0 || session.items.some((i) => i.movable && keptOf(i, settings).length),
         settings,
@@ -212,6 +218,7 @@ export class App {
           this.showPlan(result, { keepPlace: true });
         },
         onEstablished: () => this.optimize({ ...settings, sellers: 'established' }),
+        onSameLanguages: () => this.optimize({ ...settings, languages: [] }),
         onLock: (item) => this.choose(item, (choice) => choice.locks.add(keyOf(item))),
         onUnlock: (item) => this.choose(item, (choice) => choice.locks.delete(keyOf(item))),
         onKeep: (kind, item) => this.choose(item, (choice) => choice[kind].add(item.sku)),
@@ -238,24 +245,24 @@ export class App {
   }
 
   /**
-   * Keeps a card at its seller, in its printing or in its condition, or lets go of it, and works out
-   * the rest once more. The plan on screen stays until the next one is there. More choices in the
+   * Keeps a card at its seller, in its printing, condition or language, or lets go of it, and works
+   * out the rest once more. The plan on screen stays until the next one is there. More choices in the
    * meantime add up.
    * @param {import('../tcg/cart.js').Item} item the card as it is in the cart
-   * @param {(choice: { locks: Set<string>, printing: Set<number>, condition: Set<number> }) => void} change
+   * @param {(choice: { locks: Set<string>, printing: Set<number>, condition: Set<number>, language: Set<number> }) => void} change
    */
   choose(item, change) {
-    const { printing, condition } = this.settings.keep;
-    this.choice ??= { locks: new Set(this.locks), printing: new Set(printing), condition: new Set(condition) };
+    const eachKind = (make) => Object.fromEntries(KINDS.map((kind) => [kind, make(kind)]));
+    this.choice ??= { locks: new Set(this.locks), ...eachKind((kind) => new Set(this.settings.keep[kind])) };
     change(this.choice);
     const locks = new Set(this.choice.locks);
-    const keep = { printing: [...this.choice.printing], condition: [...this.choice.condition] };
+    const keep = eachKind((kind) => [...this.choice[kind]]);
     return this.guard(async (signal) => {
       this.waitForPlan();
       const { session, result } = await adjust(this.session, { locks, keep }, { signal });
       const settings = { ...this.settings, keep };
       signal.throwIfAborted();
-      await this.storage.set('settings', settings);
+      await this.remember(settings);
       signal.throwIfAborted();
       Object.assign(this, { session, settings, locks, choice: null, adjusted: true });
       const allOpen = this.result.after.packages.every((p) => this.opened.has(p.key));
@@ -387,7 +394,7 @@ export class App {
   }
 
   showProblem(error, onRetry, label) {
-    console.error('Optimize with shipping:', error);
+    console.error('Optimize TCGPlayer shipping:', error);
     const { title, text, retry = label, reload, changed } = describeError(error);
     this.show(views.problem({ title, text: changed ? text : `${text} Your cart is unchanged.`, retry, onRetry: reload ? this.reload : onRetry }));
   }
@@ -406,7 +413,9 @@ function describeError(error) {
   }
   if (error instanceof Refused) {
     const time = new Date(error.retryAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
-    return { title: 'TCGplayer refused a request', text: `This can happen after many requests in a short time. Try again after ${time}.` };
+    return error.status
+      ? { title: 'TCGplayer refused a request', text: `This can happen after many requests in a short time. Try again after ${time}.` }
+      : { title: 'No answer from TCGplayer', text: `It may have refused the request, or the connection broke off. Try again after ${time}.` };
   }
   if (error instanceof Failed) {
     return error.status

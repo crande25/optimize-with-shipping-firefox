@@ -1,15 +1,22 @@
-/** Styles of the button and the panel. Both live in shadow roots, so nothing leaks either way. */
+/**
+ * Styles of the button and the panel. Both live in shadow roots, so nothing leaks either way. The colours
+ * are those of kraft paper and parcels, to look nothing like TCGplayer's own blue and white.
+ */
 
 const tokens = `
 :host {
   all: initial;
-  --ink: #16213a;
-  --ink-soft: #526079;
+  --ink: #2c2218;
+  --ink-soft: #675844;
   --paper: #ffffff;
-  --mist: #eef2f8;
-  --line: #ccd6e5;
-  --post: #2347b8;
-  --post-deep: #1a378f;
+  --mist: #f6efe2;
+  --line: #dccfb8;
+  --edge: #97866b;
+  --kraft: #e3cb9b;
+  --kraft-deep: #d8bb82;
+  --post: #7b4a16;
+  --post-deep: #5a340c;
+  --focus: #b8741a;
   --saved: #0a6b45;
   --alert: #a32015;
   color-scheme: light;
@@ -20,7 +27,33 @@ const tokens = `
 [hidden] { display: none !important; }
 button, select, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
-:focus-visible { outline: 3px solid #7fa0f5; outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+`;
+
+export const buttonStyles = `${tokens}
+:host { display: block; }
+:host(.floating) { position: fixed; right: 24px; bottom: 24px; z-index: 2147483000; }
+/* A parcel label: square, dashed, set to the left. TCGplayer's buttons are round, plain and centred. */
+.launch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  margin-top: 12px;
+  padding: 8px 14px;
+  border: 2px dashed var(--post);
+  border-radius: 0;
+  background: var(--kraft);
+  text-align: left;
+}
+.launch:hover { background: var(--kraft-deep); }
+.launch svg { flex: none; }
+.launch strong { display: block; font-size: 15px; font-weight: 700; line-height: 1.3; }
+.launch small { display: block; font-size: 12px; line-height: 1.35; }
+`;
+
+export const panelStyles = `${tokens}
 .primary, .secondary {
   min-height: 44px;
   padding: 8px 16px;
@@ -32,15 +65,6 @@ button { cursor: pointer; }
 .secondary { border: 1px solid var(--line); background: var(--paper); }
 .secondary:hover { border-color: var(--ink-soft); }
 .primary:disabled { border-color: var(--line); background: var(--mist); color: var(--ink-soft); cursor: default; }
-`;
-
-export const buttonStyles = `${tokens}
-:host { display: block; }
-:host(.floating) { position: fixed; right: 24px; bottom: 24px; z-index: 2147483000; }
-.primary { width: 100%; margin-top: 8px; }
-`;
-
-export const panelStyles = `${tokens}
 .panel {
   position: fixed;
   inset: 0 0 0 auto;
@@ -50,7 +74,7 @@ export const panelStyles = `${tokens}
   grid-template-rows: auto 1fr auto;
   background: var(--paper);
   border-left: 1px solid var(--line);
-  box-shadow: -12px 0 32px rgb(22 33 58 / 0.14);
+  box-shadow: -12px 0 32px rgb(44 34 24 / 0.16);
 }
 header {
   display: flex;
@@ -94,24 +118,26 @@ legend, .label { padding: 0; font-weight: 600; }
 .choice { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; }
 .choice input { width: 16px; height: 16px; margin: 0; accent-color: var(--post); translate: 0 2px; }
 .hint { display: block; color: var(--ink-soft); }
+/* In line with the text of the choice they belong to. */
+.languages { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0 12px; padding-left: 26px; }
 select, .money {
   width: 100%;
   min-height: 44px;
   margin-top: 6px;
   padding: 0 12px;
-  border: 1px solid #8593ab;
+  border: 1px solid var(--edge);
   border-radius: 6px;
   background: var(--paper);
 }
 .money { display: flex; align-items: center; gap: 4px; width: 120px; }
-.money:focus-within { outline: 3px solid #7fa0f5; outline-offset: 2px; }
+.money:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
 .money input { width: 100%; height: 42px; padding: 0; border: 0; background: none; outline: none; }
 .field { display: block; margin-top: 24px; }
 .keep { margin-top: 12px; }
 .keep summary { padding: 12px 0; cursor: pointer; }
 .keep p { margin: 0; }
 /* What gets the focus must not end up under the column titles. */
-.scroll { max-height: 336px; margin-top: 8px; overflow: auto; scroll-padding-top: 44px; border: 1px solid #8593ab; border-radius: 6px; }
+.scroll { max-height: 336px; margin-top: 8px; overflow: auto; scroll-padding-top: 44px; border: 1px solid var(--edge); border-radius: 6px; }
 table { width: 100%; border-spacing: 0; }
 th { padding: 8px 12px; font-weight: 400; text-align: left; overflow-wrap: anywhere; }
 thead th { position: sticky; top: 0; z-index: 1; background: var(--mist); font-weight: 600; }
@@ -161,8 +187,8 @@ footer progress { flex: 1 1 100%; height: 4px; margin: 0; }
     linear-gradient(#000 0 0) center / calc(100% - 5px) calc(100% - 5px) no-repeat,
     radial-gradient(farthest-side, #000 96%, #0000) 0 0 / 5px 5px round;
 }
-.stamp.free { background: #d5e0f4; color: var(--ink); }
-.stamp.cancelled { background: #e4e9f1; color: #4a5870; }
+.stamp.free { background: #efe0c2; color: var(--ink); }
+.stamp.cancelled { background: #ece6da; color: #5f5547; }
 .stamp svg { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--ink); opacity: 0.24; }
 .stamps { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
 

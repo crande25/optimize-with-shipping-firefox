@@ -1,6 +1,6 @@
 /**
- * Random shops, carts, settings, rules for single cards, locks and failures, run through the whole
- * flow. After every step no card may be missing or in a state its rules don't allow, every total has
+ * Random shops, carts, settings, languages, rules for single cards, locks and failures, run through the
+ * whole flow. After every step no card may be missing or in a state its rules don't allow, every total has
  * to be what the shop charges, and undo has to lead back.
  * A plan must not get dearer when the settings before allowed less. Where the search is wrong about
  * Direct, planning again and again has to come to an end. What the plan says about free shipping is
@@ -24,6 +24,7 @@ export async function run(seed, { timeMs = 250 } = {}) {
   const r = rng(seed * 7919);
   const int = (lo, hi) => lo + Math.floor(r() * (hi - lo + 1));
   const pick = (list) => list[Math.floor(r() * list.length)];
+  const l = rng(seed * 86028121); // for languages, so that everything else stays the same for a seed
   const shop = new FakeTCG({
     seed,
     cards: int(1, 14),
@@ -32,7 +33,7 @@ export async function run(seed, { timeMs = 250 } = {}) {
     direct: pick([0, 0.1, 0.3, 0.6]),
     subscriber: r() < 0.1,
     foils: r() < 0.4 ? 0.4 : 0,
-    foreign: r() < 0.3 ? 0.4 : 0,
+    foreign: r() < 0.3 || l() < 0.3 ? 0.4 : 0,
     notes: r() < 0.5,
   });
 
@@ -70,13 +71,13 @@ export async function run(seed, { timeMs = 250 } = {}) {
   if (short) short.listing.quantity = int(0, short.quantity - 1);
   if (r() < 0.2) shop.limit = shop.cart.length + int(0, 3);
 
-  // What the buyer wants to end up with: the same cards by name, printing and language.
-  const plain = (name) => name.replace(/( \((0245|ELD|Borderless|Extended Art|Surge Foil)\))+$/, '');
+  // What the buyer wants to end up with: the same cards by name and printing, and by language if that may not change.
+  const plain = (name) => name.replace(/( \((0245|ABC|Borderless|Extended Art|Silver Foil)\))+$/, '');
   const wanted = (settings) => {
     const by = {};
     for (const { listing: l, quantity } of shop.cart) {
       const p = shop.products.find((x) => x.productId === l.productId);
-      const id = [settings.anySet ? plain(p.productName) : p.productId, l.printing, l.language, l.custom].join('/');
+      const id = [settings.anySet ? plain(p.productName) : p.productId, l.printing, settings.languages.length ? 'any' : l.language, l.custom].join('/');
       by[id] = (by[id] ?? 0) + quantity;
     }
     return Object.entries(by).sort();
@@ -87,14 +88,16 @@ export async function run(seed, { timeMs = 250 } = {}) {
     sellers: r() < 0.7 ? 'any' : pick(['established', 'verified']),
     direct: r() < 0.8,
     packageValue: r() < 0.2 ? int(1, 250) : 0,
+    languages: l() < 0.6 ? ['English', 'Japanese', 'Chinese (S)'].filter(() => l() < 0.7) : [],
   };
-  // Some cards keep their printing or condition.
+  // Some cards keep their printing, condition or language.
   const k = rng(seed * 32452843);
-  const some = () => {
-    const share = k() < 0.5 ? 0 : k();
-    return [...new Set(shop.cart.filter(() => k() < share).map((x) => x.listing.sku))];
+  const some = (random = k) => {
+    const share = random() < 0.5 ? 0 : random();
+    return [...new Set(shop.cart.filter(() => random() < share).map((x) => x.listing.sku))];
   };
-  settings.keep = { printing: some(), condition: some() };
+  settings.keep = { printing: some(), condition: some(), language: some(l) };
+  const languagesFor = ({ sku, language }) => [language, ...(settings.keep.language.includes(sku) ? [] : settings.languages)];
   // What every copy in the cart asks of the one that takes its place.
   const rows = () =>
     shop.cart.flatMap(({ listing: l, quantity }) => {
@@ -105,11 +108,12 @@ export async function run(seed, { timeMs = 250 } = {}) {
     ...x,
     anySet: settings.anySet && !settings.keep.printing.includes(x.sku),
     limit: settings.keep.condition.includes(x.sku) ? x.conditionId : Math.max(x.conditionId, settings.condition),
+    languages: languagesFor(x),
   }));
   const suits = (wish, x) =>
     wish.stays === x.stays &&
     wish.printing === x.printing &&
-    wish.language === x.language &&
+    wish.languages.includes(x.language) &&
     (wish.anySet ? wish.name === x.name : wish.productId === x.productId) &&
     x.conditionId <= wish.limit;
   // Sometimes the exact solver is missing or fails.
@@ -125,6 +129,11 @@ export async function run(seed, { timeMs = 250 } = {}) {
   if (!cart.items.some((i) => i.movable)) return 'nothing to move';
 
   // --- The plan, sometimes after one with settings that allow less.
+  /** The kept cards and some more. */
+  const more = () => {
+    const { printing, condition, language } = settings.keep;
+    return { printing: [...printing, ...some()], condition: [...condition, ...some()], language: [...language, ...some(l)] };
+  };
   const known = new Map();
   const score = (x) => x.total + settings.packageValue * x.packages.length;
   let first;
@@ -133,7 +142,8 @@ export async function run(seed, { timeMs = 250 } = {}) {
     const narrow = {
       ...settings,
       anySet: settings.anySet && s() < 0.5,
-      keep: s() < 0.5 ? settings.keep : { printing: [...settings.keep.printing, ...some()], condition: [...settings.keep.condition, ...some()] },
+      keep: s() < 0.5 ? settings.keep : more(),
+      languages: l() < 0.5 ? settings.languages : settings.languages.filter(() => l() < 0.5),
       condition: Math.min(settings.condition, Math.floor(s() * 6)),
       sellers: settings.sellers === 'any' && s() < 0.5 ? 'established' : settings.sellers,
       direct: settings.direct && s() < 0.7,
@@ -162,7 +172,7 @@ export async function run(seed, { timeMs = 250 } = {}) {
   if (k() < 0.4) {
     const sent = client.sent;
     const { keep } = settings;
-    const tight = await adjust(session, { locks, keep: { printing: [...keep.printing, ...some()], condition: [...keep.condition, ...some()] } }, { timeMs });
+    const tight = await adjust(session, { locks, keep: more() }, { timeMs });
     const again = await adjust(tight.session, { locks, keep }, { timeMs: k() < 0.5 ? 0 : timeMs });
     assert.ok(score(again.result.after) <= Math.min(score(result.after), settings.sellers === 'any' ? score(tight.result.after) : Infinity), 'releasing cards leads back');
     assert.ok(client.sent - sent <= most, `${client.sent - sent} requests for a change`);
@@ -179,7 +189,7 @@ export async function run(seed, { timeMs = 250 } = {}) {
       const seller = shop.sellers.find((s) => s.sellerKey === offer.sellerKey);
       assert.ok(offer.conditionId <= (settings.keep.condition.includes(from.sku) ? from.conditionId : Math.max(from.conditionId, settings.condition)), 'condition');
       assert.equal(offer.printing, from.printing);
-      assert.equal(offer.language, from.language);
+      assert.ok(languagesFor(from).includes(offer.language), 'language');
       assert.equal(plain(offer.name), plain(from.name));
       if (!settings.anySet || settings.keep.printing.includes(from.sku)) assert.equal(offer.productId, from.productId);
       if (settings.sellers === 'verified' && !stock.has(keyOf(offer))) assert.ok(seller.verified, 'verified');
@@ -257,6 +267,7 @@ export async function run(seed, { timeMs = 250 } = {}) {
   if (short) return 'short';
   assert.equal(JSON.stringify(shop.cart.map((x) => [x.listing.listingId, x.quantity]).sort((a, b) => a[0] - b[0])), lines, 'undo leads back');
   if (surprise && !soldOut) {
+    shop.limit = Infinity; // Full carts had their turn above.
     let { keep } = settings;
     for (let round = 1; ; round++) {
       assert.ok(round <= 8, 'never comes to an end');

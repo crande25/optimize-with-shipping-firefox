@@ -10,12 +10,14 @@ import { keyOf, packageKey } from './tcg/listing.js';
 import { shippingRates } from './tcg/shipping.js';
 
 export const DEFAULTS = {
-  /** Other printings of the same card are fine (Magic and Yu-Gi-Oh! only). */
+  /** Other printings of the same card are fine, for games where they can be told: see plan/wants.js. */
   anySet: false,
   /** Worst acceptable condition as TCGplayer's number, 0 = same as in the cart or better. */
   condition: 0,
-  /** Cards that keep their printing or condition whatever the two settings above allow: see Keep in plan/wants.js. */
-  keep: { printing: [], condition: [] },
+  /** Languages a card may change to (see LANGUAGES in tcg/listing.js). For one plan only: the panel never stores them. */
+  languages: [],
+  /** Cards that keep their printing, condition or language whatever the settings above allow: see Keep in plan/wants.js. */
+  keep: { printing: [], condition: [], language: [] },
   /** Who may sell: 'any', 'established' (see isEstablished) or 'verified' by TCGplayer. */
   sellers: 'any',
   /** Allow cards shipped by TCGplayer Direct. */
@@ -123,7 +125,7 @@ async function ask(exact, job, signal) {
     });
   } catch (error) {
     signal?.throwIfAborted();
-    console.warn('Optimize with shipping: no answer from the exact solver.', error);
+    console.warn('Optimize TCGPlayer shipping: no answer from the exact solver.', error);
     return null;
   }
 }

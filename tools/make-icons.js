@@ -2,7 +2,7 @@
 import { deflateSync } from 'node:zlib';
 import { writeFileSync } from 'node:fs';
 
-const BLUE = [35, 71, 184];
+const BROWN = [123, 74, 22];
 const WHITE = [255, 255, 255];
 
 /** Colour at (x, y) in a 0..1 square, or null where the icon is transparent. */
@@ -20,8 +20,8 @@ function paint(x, y) {
     const dy = Math.max(top + r - y, 0, y - (bottom - r));
     return Math.hypot(dx, dy) <= r;
   };
-  if (!inside(0.31, 0.2, 0.69, 0.8, 0.05)) return BLUE;
-  return inside(0.38, 0.28, 0.62, 0.5, 0.01) ? BLUE : WHITE;
+  if (!inside(0.31, 0.2, 0.69, 0.8, 0.05)) return BROWN;
+  return inside(0.38, 0.28, 0.62, 0.5, 0.01) ? BROWN : WHITE;
 }
 
 function png(size) {

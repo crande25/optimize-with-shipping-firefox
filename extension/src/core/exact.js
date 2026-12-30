@@ -118,7 +118,7 @@ export function reduce(problem, worth, cutoff = Infinity, start = []) {
       const safe = cheapestCopies(open.filter((o) => o.way !== 'direct' || !shipsItself.has(o.seller)), demand);
       const hosts = guests ? cheapestCopies(open.filter((o) => o.way === 'host'), demand) : safe;
       for (const o of list) {
-        const { copies, last } = o.way === 'host' && hosts.last > safe.last ? hosts : safe;
+        const { last } = o.way === 'host' && hosts.last > safe.last ? hosts : safe;
         const usual =
           first.copies.has(o) || safe.copies.has(o) || hosts.copies.has(o) || o.price < last || inStart.has(o.index) ||
           (o.way !== 'host' && vouching.has(`${o.way} ${o.key}`));

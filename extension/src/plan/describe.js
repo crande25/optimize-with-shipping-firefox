@@ -51,7 +51,10 @@ function assign(wants, picks, locks) {
   return new Map([...shares].map(([want, copies]) => [want, [...copies].filter(([, n]) => n).map(([key, quantity]) => ({ ...found.get(key).pick, quantity }))]));
 }
 
-/** Copies a plan leaves in place come first, then moved copies are paired with where they were. */
+/** How much a moved copy differs from the one it replaces. The language counts most, then the set. */
+const distance = (a, b) => 4 * (a.language !== b.language) + 2 * (a.productId !== b.productId) + (a.conditionId !== b.conditionId);
+
+/** Copies a plan leaves in place come first, then moved copies are paired with where they were, the most similar ones first. */
 function pair(want, picks, locks) {
   const old = want.items.filter((i) => !locks.has(keyOf(i))).map((item) => ({ item, left: item.quantity }));
   const cards = [];
@@ -63,16 +66,15 @@ function pair(want, picks, locks) {
       same.left -= stay;
       cards.push(card(pick, stay, same.item, { was: same.item.direct === (pick.way === 'direct') ? null : same.item }));
     }
-    if (pick.quantity > stay) rest.push({ pick, need: pick.quantity - stay });
+    if (pick.quantity > stay) rest.push({ pick, left: pick.quantity - stay });
   }
-  for (const { pick, need } of rest) {
-    for (let left = need; left > 0; ) {
-      const source = old.find((o) => o.left > 0);
-      const quantity = Math.min(left, source.left);
-      source.left -= quantity;
-      left -= quantity;
-      cards.push(card(pick, quantity, source.item, { from: source.item }));
-    }
+  const pairs = rest.flatMap((to) => old.map((from) => ({ from, to, apart: distance(from.item, to.pick.listing) })));
+  for (const { from, to } of pairs.sort((a, b) => a.apart - b.apart)) {
+    const quantity = Math.min(from.left, to.left);
+    if (!quantity) continue;
+    from.left -= quantity;
+    to.left -= quantity;
+    cards.push(card(to.pick, quantity, from.item, { from: from.item }));
   }
   return cards;
 }
@@ -110,9 +112,9 @@ export function describe(session, plan, locks = new Set()) {
   const holdings = new Map();
   const holding = (x, key, want) => {
     if (!holdings.has(key)) {
-      const { sku, sellerKey, sellerId, price, productId, conditionId } = x;
+      const { sku, sellerKey, sellerId, price, productId, conditionId, language } = x;
       const direct = Boolean(x.eligible ?? x.direct);
-      holdings.set(key, { sku, sellerKey, sellerId, direct, price, productId, conditionId, group: want.group, name: want.name, old: 0, quantity: 0 });
+      holdings.set(key, { sku, sellerKey, sellerId, direct, price, productId, conditionId, language, group: want.group, name: want.name, old: 0, quantity: 0 });
     }
     return holdings.get(key);
   };
@@ -130,6 +132,7 @@ export function describe(session, plan, locks = new Set()) {
     needs: wants.map((w) => ({
       group: w.group,
       limit: w.limit,
+      languages: w.filter.languages,
       ...(w.anySet ? {} : { productId: w.product.productId }),
       quantity: demandOf(w) - (field === 'old' ? 0 : soldOut(w)),
     })),

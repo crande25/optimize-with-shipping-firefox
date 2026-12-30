@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FakeTCG } from './fake-tcg.js';
+import { FakeTCG, GAME } from './fake-tcg.js';
 import { solvePlain, wholeMarket } from './helpers.js';
 import { Client, Failed, Refused } from '../extension/src/tcg/client.js';
 import { CartFull, readCart, reach } from '../extension/src/tcg/cart.js';
@@ -52,24 +52,20 @@ test('reads condition and language from the SKU text', () => {
 });
 
 test('tells notes about a version from names of other cards', () => {
-  const magic = (name) => cardName(name, 'magic');
-  for (const note of ['(0245)', '(249)', '(ELD)', '(Borderless)', '(Extended Art) (Surge Foil)', '(JP Alternate Art) (Foil Etched)']) {
-    assert.equal(magic(`Sol Ring ${note}`), 'Sol Ring');
+  const plain = (name) => cardName(name, GAME.toLowerCase());
+  for (const note of ['(0245)', '(249)', '(ABC)', '(Borderless)', '(Extended Art) (Silver Foil)', '(JP Alternate Art) (Foil Etched)']) {
+    assert.equal(plain(`Old Dragon ${note}`), 'Old Dragon');
   }
-  for (const other of ["Erase (Not the Urza's Legacy One)", 'B.F.M. (Big Furry Monster)', 'Hazmat Suit (Used)', 'Very Cryptic Command (A)', 'Sol Ring Art Card (Gold-Stamped Signature)', 'Atraxa (Display Commander)']) {
-    assert.equal(magic(other), other);
+  for (const other of ['Old Dragon (Not the Red One)', 'O.D. (Old Dragon)', 'Dragon Suit (Used)', 'Very Old Dragon (A)', 'Old Dragon Art Card (Gold-Stamped Signature)', 'Old Dragon (Display Copy)']) {
+    assert.equal(plain(other), other);
   }
-  const yugioh = (name) => cardName(name, 'yugioh');
-  assert.equal(yugioh('Ash Blossom & Joyous Spring  (Alternate Art) (UR)'), 'Ash Blossom & Joyous Spring');
-  assert.equal(yugioh('Infinite Impermanence (LAVD-ENL27)'), 'Infinite Impermanence');
-  assert.equal(yugioh('Cocoon of Ultra Evolution (Skill Card)'), 'Cocoon of Ultra Evolution (Skill Card)');
-  assert.equal(cardName('Pikachu (Secret)', 'pokemon'), 'Pikachu (Secret)');
+  assert.equal(cardName('Old Dragon (Borderless)', 'dice dragons'), 'Old Dragon (Borderless)', 'in other games it may be another card');
 });
 
 test('any set finds versions with a note in their name, but no other cards', async () => {
   const shop = new FakeTCG({ seed: 12, cards: 1, sellers: 6, printings: 5, direct: 0 });
   shop.listings.length = 0;
-  const names = ['Sol Ring (249)', 'Sol Ring', 'Sol Ring (Borderless)', 'Sol Ring Art Card', 'Sol Ring (Not the Real One)'];
+  const names = ['Old Dragon (249)', 'Old Dragon', 'Old Dragon (Borderless)', 'Old Dragon Art Card', 'Old Dragon (Not the Red One)'];
   names.forEach((name, i) => (shop.products[i].productName = name));
   const prices = [200, 150, 90, 5, 5];
   prices.forEach((price, i) => shop.addListing({ sku: (5000 + i) * 10 + 1, seller: shop.sellers[i], price, quantity: 1 }));
@@ -78,7 +74,7 @@ test('any set finds versions with a note in their name, but no other cards', asy
   const client = clientFor(shop);
   const cart = await readCart(client);
   const { result } = await optimize({ client, cart, settings: { anySet: true }, timeMs: 300 });
-  assert.deepEqual(result.after.packages.flatMap((p) => p.cards.map((c) => c.offer.name)), ['Sol Ring (Borderless)']);
+  assert.deepEqual(result.after.packages.flatMap((p) => p.cards.map((c) => c.offer.name)), ['Old Dragon (Borderless)']);
 });
 
 test('plans, applies and undoes a whole cart', async () => {
@@ -278,6 +274,72 @@ test('stops at once when TCGplayer refuses, and stays quiet for a minute', async
   assert.equal(shop.requests.length, sent, 'nothing is sent during the pause');
   now += 61_000;
   await optimize({ client, cart, settings: {}, timeMs: 300 });
+});
+
+test('a request that breaks off counts as refused, unless there is no connection at all', async (t) => {
+  const shop = new FakeTCG({ seed: 7, cards: 3 });
+  fill(shop);
+  let now = 0;
+  let asked = 0;
+  let broken = true;
+  const fetch = async (...request) => {
+    asked++;
+    if (broken) throw new TypeError('Failed to fetch');
+    return shop.fetch(...request);
+  };
+  const client = new Client({ fetch, gapMs: 0, now: () => now, wait: async (ms) => void (now += ms) });
+  const refused = (error) => error instanceof Refused && error.status === 0 && error.retryAt === 60_000;
+  await assert.rejects(client.post('https://example.com', {}, { cache: true }), refused);
+  broken = false;
+  now = 59_999;
+  await assert.rejects(readCart(client), refused);
+  assert.equal(asked, 1, 'it is not repeated, and nothing else is sent during the pause');
+  now = 60_000;
+  assert.equal((await readCart(client)).items.length, 3);
+
+  Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+  t.after(() => delete navigator.onLine);
+  broken = true;
+  await assert.rejects(readCart(client), (error) => error instanceof Failed && error.status === 0);
+  broken = false;
+  assert.equal((await readCart(client)).items.length, 3, 'no pause');
+});
+
+test('a move that breaks off can be finished or undone a minute later', async () => {
+  const shop = new FakeTCG({ seed: 6, cards: 8 });
+  fill(shop);
+  const cart = await readCart(clientFor(shop));
+  const { result } = await optimize({ client: clientFor(shop), cart, settings: {}, timeMs: 500 });
+  for (const made of [false, true]) {
+    for (const next of ['target', 'undo']) {
+      for (let at = 1, broken = true; broken; at++) {
+        let now = 0;
+        let changes = 0;
+        let after = 0;
+        broken = false;
+        const fetch = async (url, options) => {
+          if (broken) after++;
+          if (/\/item\//.test(url) && ++changes === at) {
+            broken = true;
+            if (made) await shop.fetch(url, options); // The change was made, only its answer got lost.
+            throw new TypeError('Failed to fetch');
+          }
+          return shop.fetch(url, options);
+        };
+        const client = new Client({ fetch, gapMs: 0, now: () => now, wait: async (ms) => void (now += ms) });
+        const move = reach(client, cart, result.target);
+        if (await move.then(() => false, (error) => error instanceof Refused || Promise.reject(error))) {
+          assert.equal(after, 0, 'nothing is sent after that');
+          now += 60_000;
+          assert.deepEqual((await reach(client, cart, result[next])).notAdded, []);
+        }
+        assert.equal(shop.total().total, (broken && next === 'undo' ? result.before : result.after).total);
+        await reach(clientFor(shop), cart, result.undo);
+        assert.equal(shop.total().total, result.before.total);
+        assert.ok(broken || at > 5, 'several changes broke off');
+      }
+    }
+  }
 });
 
 test('a request without an answer fails after a while, and the next one goes through', async () => {
@@ -551,6 +613,24 @@ test('a copy in the cart is never promised to another line', async () => {
   assert.ok(result.target.listings.every((t) => t.quantity === 1));
 });
 
+test('in a cart with cards of two games, only those change their set for which that is safe', async () => {
+  const shop = smallShop({}, [
+    { sku: 50001, seller: 0, price: 200, inCart: 1 },
+    { sku: 51001, seller: 1, price: 200, inCart: 1 },
+    { sku: 50011, seller: 2, price: 100 },
+    { sku: 51001, seller: 2, price: 150 },
+    { sku: 51011, seller: 2, price: 100 },
+  ]);
+  for (const p of shop.products) if (p.productName === 'Card 2') p.game = 'Dice Dragons';
+  const client = clientFor(shop);
+  const cart = await readCart(client);
+  assert.deepEqual(cart.items.map((i) => i.game), [GAME.toLowerCase(), 'dice dragons']);
+  const { result } = await optimize({ client, cart, settings: { anySet: true } });
+  assert.equal(result.after.total, 100 + 150 + 149);
+  await reach(client, cart, result.target);
+  assert.deepEqual(held(shop), [[50011, 2], [51001, 2]]);
+});
+
 // --- Rules for some of the cards ------------------------------------------------------------------
 
 const loose = { anySet: true, condition: 2 };
@@ -600,7 +680,7 @@ test('a copy that takes the place of a kept one is kept as well', async () => {
   await reach(client, cart, result.target);
   assert.deepEqual(result.swaps, [[50001, 50011], [51001, 51012]]);
   const after = keepAfter(keep, result.swaps);
-  assert.deepEqual(after, { printing: [], condition: [50001, 50011] });
+  assert.deepEqual(after, { printing: [], condition: [50001, 50011], language: [] });
   const now = await readCart(client);
   assert.equal((await optimize({ client, cart: now, settings: { ...loose, keep: after } })).result.moved, 0);
   assert.equal((await optimize({ client, cart: now, settings: { ...loose, keep } })).result.moved, 1, 'without it the condition would get worse');
@@ -731,6 +811,136 @@ test('keeping a card asks for little, and letting it go for nothing', async () =
   assert.equal(again.after.total, result.after.total);
 });
 
+// --- Other languages -----------------------------------------------------------------------------
+
+/** The SKU of the same card in another language, see FakeTCG. */
+const japanese = (sku) => 2e6 + sku;
+const chinese = (sku) => 3e6 + sku;
+/** Two cards from two sellers. A third has both in English, and card 1 for less in two other languages. */
+const spoken = [
+  { sku: 50001, seller: 0, price: 200, inCart: 1 },
+  { sku: 51001, seller: 1, price: 200, inCart: 1 },
+  { sku: 50001, seller: 2, price: 150 },
+  { sku: chinese(50001), seller: 2, price: 120 },
+  { sku: japanese(50001), seller: 2, price: 100 },
+  { sku: japanese(50011), seller: 2, price: 80 },
+  { sku: 51001, seller: 2, price: 150 },
+];
+
+test('without permission no other language is asked for or bought', async () => {
+  for (const anySet of [false, true]) {
+    const shop = smallShop({ foreign: 1 }, spoken);
+    const asked = new Set();
+    shop.intercept = (method, path, data) => {
+      const { language } = data?.filters?.term.sellerStatus ? data.filters.term : (data?.listingSearch?.filters.term ?? {});
+      if (language) asked.add(language.join());
+      return undefined;
+    };
+    const client = clientFor(shop);
+    const { result } = await optimize({ client, cart: await readCart(client), settings: { anySet } });
+    assert.equal(result.after.total, 150 + 150 + 149);
+    assert.deepEqual([...asked], ['English']);
+  }
+});
+
+test('other languages count if they are allowed, and only those', async () => {
+  for (const [settings, sku, price] of [
+    [{ languages: ['Japanese'] }, japanese(50001), 100],
+    [{ languages: ['Chinese (S)'] }, chinese(50001), 120],
+    [{ languages: ['Chinese (S)', 'Japanese'] }, japanese(50001), 100],
+    [{ languages: ['Japanese'], anySet: true }, japanese(50011), 80],
+    [{ languages: ['Korean'] }, 50001, 150],
+    [{ languages: ['Chinese (S)', 'Japanese'], keep: { language: [50001] } }, 50001, 150],
+    [{ languages: ['Japanese'], anySet: true, keep: { printing: [50001] } }, japanese(50001), 100],
+  ]) {
+    const what = JSON.stringify(settings);
+    const shop = smallShop({ foreign: 1 }, spoken);
+    const client = clientFor(shop);
+    const cart = await readCart(client);
+    const { session, result } = await optimize({ client, cart, settings });
+    assert.equal(result.after.total, price + 150 + 149, what);
+    assert.deepEqual((await reach(client, cart, result.target)).notAdded, []);
+    assert.deepEqual(held(shop), [[51001, 2], [sku, 2]].sort((a, b) => a[0] - b[0]), what);
+    assert.equal(shop.total().total, result.after.total);
+    await reach(client, cart, result.undo);
+    assert.deepEqual(held(shop), [[50001, 0], [51001, 1]]);
+    // Whoever changes their mind about a single card gets the plan with this card in English.
+    const english = await adjust(session, { keep: { language: [50001] } });
+    assert.equal(english.result.after.total, 150 + 150 + 149);
+    assert.equal((await adjust(english.session, { keep: settings.keep ?? {} })).result.after.total, result.after.total);
+  }
+});
+
+test('a card in another language stays what it is, unless it may change to English', async () => {
+  const inCart = { sku: japanese(50001), seller: 0, price: 300, inCart: 1 };
+  for (const [languages, sku] of [[[], japanese(50001)], [['English'], 50001]]) {
+    const shop = smallShop({ cards: 1, foreign: 1 }, [inCart, { sku: 50001, seller: 1, price: 100 }, { sku: japanese(50001), seller: 2, price: 150 }]);
+    const client = clientFor(shop);
+    const cart = await readCart(client);
+    assert.equal(cart.items[0].language, 'Japanese');
+    const { result } = await optimize({ client, cart, settings: { languages } });
+    await reach(client, cart, result.target);
+    assert.deepEqual(held(shop).map(([held]) => held), [sku]);
+  }
+});
+
+test('for the same price a card stays in its language, even if the other copy is in a better condition', async () => {
+  const shop = smallShop({ cards: 1, foreign: 1 }, [
+    { sku: 50002, seller: 0, price: 300, inCart: 1 },
+    { sku: japanese(50001), seller: 1, price: 100 },
+    { sku: 50002, seller: 1, price: 100 },
+  ]);
+  const client = clientFor(shop);
+  const { result } = await optimize({ client, cart: await readCart(client), settings: { languages: ['Japanese'] } });
+  assert.deepEqual(result.swaps, []);
+  assert.equal(result.after.total, 100 + 149);
+});
+
+test('two copies that only change sellers are not said to swap their languages', async () => {
+  for (const order of [[0, 1, 2, 3], [1, 0, 2, 3], [0, 1, 3, 2]]) {
+    const listings = [
+      { sku: 50001, seller: 0, price: 300, inCart: 1 },
+      { sku: japanese(50001), seller: 1, price: 300, inCart: 1 },
+      { sku: 50001, seller: 2, price: 100 },
+      { sku: japanese(50001), seller: 2, price: 110 },
+    ];
+    const shop = smallShop({ cards: 1, foreign: 1 }, order.map((i) => listings[i]));
+    const client = clientFor(shop);
+    const { result } = await optimize({ client, cart: await readCart(client), settings: { languages: ['English', 'Japanese'] } });
+    assert.equal(result.moved, 2);
+    assert.deepEqual(result.swaps, []);
+  }
+});
+
+test('when a card kept in its language sells out during the move, no copy in another one takes its place', async () => {
+  const shop = smallShop({ cards: 1, foreign: 1 }, [
+    { sku: 50001, seller: 0, price: 300, inCart: 1 },
+    { sku: japanese(50001), seller: 1, price: 250, inCart: 1 },
+    { sku: 50001, seller: 2, price: 100 },
+    { sku: japanese(50001), seller: 2, price: 100 },
+  ]);
+  const client = clientFor(shop);
+  const cart = await readCart(client);
+  const { result } = await optimize({ client, cart, settings: { languages: ['English'], keep: { language: [50001] } } });
+  assert.equal(result.moved, 2);
+  shop.listings[2].quantity = 0;
+  assert.equal((await reach(client, cart, result.target)).notAdded.length, 1);
+  assert.deepEqual(held(shop), [[50001, 0], [japanese(50001), 2]]);
+});
+
+test('settings and moves stored by an earlier version, without languages, still work', async () => {
+  assert.deepEqual(keepAfter({ printing: [50001], condition: [] }, [[50001, 50002]]), { printing: [50001, 50002], condition: [], language: [] });
+  const shop = smallShop({}, versions);
+  const client = clientFor(shop);
+  const cart = await readCart(client);
+  const { result } = await optimize({ client, cart, settings: { ...loose, keep: { printing: [50001], condition: [] } } });
+  const before = ({ listings, needs }) => ({ listings: listings.map(({ language, ...x }) => x), needs: needs.map(({ languages, ...x }) => x) });
+  assert.deepEqual((await reach(client, cart, before(result.target))).notAdded, []);
+  assert.equal(shop.total().total, result.after.total);
+  await reach(client, cart, before(result.undo));
+  assert.deepEqual(held(shop), [[50001, 0], [51001, 1]]);
+});
+
 // --- What else could I add? ----------------------------------------------------------------------
 
 test('says where a few more dollars make shipping free, and the shop agrees', async () => {
@@ -771,9 +981,9 @@ test('says where a few more dollars make shipping free, and the shop agrees', as
 test('links to the shop of a seller, in the game of the package', () => {
   const shop = (key, name, ...games) => extraFor({ key, name, missing: 142, shipping: 149, items: games.map((game) => ({ game })) }).shop;
   const site = 'https://www.tcgplayer.com';
-  assert.equal(shop('a1b2', "Sarge & Red's", 'magic', 'magic'), `${site}/sellers/Sarge-%26-Red's/a1b2?productLineName=magic`);
-  assert.equal(shop('a1b2', 'The Pokét Evolution', 'flesh & blood tcg'), `${site}/sellers/The-Pok%C3%A9t-Evolution/a1b2?productLineName=flesh-and-blood-tcg`);
-  assert.equal(shop('a1b2', 'Odd Games', 'magic', 'pokemon'), `${site}/sellers/Odd-Games/a1b2`);
-  assert.equal(shop('direct', 'TCGplayer Direct', 'lorcana tcg'), `${site}/search/lorcana-tcg/product?direct=true&productLineName=lorcana-tcg&view=grid`);
-  assert.equal(shop('direct', 'TCGplayer Direct', 'magic', 'yugioh'), `${site}/search/all/product?direct=true&view=grid`);
+  assert.equal(shop('a1b2', "Zoë's Dice & Cards", 'space pirates', 'space pirates'), `${site}/sellers/Zo%C3%AB's-Dice-%26-Cards/a1b2?productLineName=space-pirates`);
+  assert.equal(shop('a1b2', 'Odd Games', 'dice & dragons tcg'), `${site}/sellers/Odd-Games/a1b2?productLineName=dice-and-dragons-tcg`);
+  assert.equal(shop('a1b2', 'Odd Games', 'space pirates', 'dice dragons'), `${site}/sellers/Odd-Games/a1b2`);
+  assert.equal(shop('direct', 'TCGplayer Direct', 'dice dragons'), `${site}/search/dice-dragons/product?direct=true&productLineName=dice-dragons&view=grid`);
+  assert.equal(shop('direct', 'TCGplayer Direct', 'space pirates', 'dice dragons'), `${site}/search/all/product?direct=true&view=grid`);
 });

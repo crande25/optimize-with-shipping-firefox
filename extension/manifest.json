@@ -1,8 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Optimize with Shipping for TCGplayer",
-  "short_name": "Optimize with Shipping",
-  "version": "0.3.0",
+  "name": "Optimize TCGPlayer shipping",
+  "version": "1.0.0",
   "description": "Splits your TCGplayer cart across sellers for the lowest total, shipping included. Not made by TCGplayer.",
   "minimum_chrome_version": "121",
   "browser_specific_settings": {

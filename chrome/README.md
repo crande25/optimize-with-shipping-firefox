@@ -1,6 +1,6 @@
-# Optimize with Shipping for Chrome and Edge
+# Optimize TCGPlayer shipping: add-on for Chrome and Edge
 
-An extension that adds an "Optimize with shipping" button to TCGplayer's cart page and finds the split
+An extension that adds an "Optimize TCGPlayer shipping" button to TCGplayer's cart page and finds the split
 across sellers with the lowest total, shipping included. A card moves to a seller who asks 10 cents more
 if that gets rid of a $1.49 package.
 
@@ -18,6 +18,7 @@ For Chrome or Edge 121 or newer. The [install page](https://crande25.github.io/o
 
 Leave Developer mode on: without it the browser switches the extension off. To update, replace the files in
 the folder with the newest ones, press the reload button on the extension's card, and reload the cart page.
+Version 0.3.0 was called "Optimize with Shipping". In the same folder, the new one keeps your settings.
 
 For Firefox there is [a repository of its own](https://github.com/crande25/optimize-with-shipping-firefox), with
 [its own install page](https://crande25.github.io/optimize-with-shipping-firefox/).
